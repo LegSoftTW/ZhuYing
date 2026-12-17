@@ -1,4 +1,4 @@
-# MacType
+# 注英
 
 不用切換中／英的 macOS 輸入法（大千注音＋英文）。直接打字，能拼成注音就出中文，是英文字就出英文；按著 Shift 打的字一律是英文。
 
@@ -8,7 +8,7 @@
 ./scripts/install.sh
 ```
 
-建置 Release 版、安裝到 `~/Library/Input Methods`，並向系統註冊、啟用。之後在選單列的輸入法選單切換到 MacType 即可。
+建置 Release 版、安裝到 `~/Library/Input Methods`，並向系統註冊、啟用。之後在選單列的輸入法選單切換到「注英」即可。
 
 ## 用法
 
