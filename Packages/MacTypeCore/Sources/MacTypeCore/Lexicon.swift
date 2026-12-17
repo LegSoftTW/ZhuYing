@@ -7,11 +7,20 @@ public final class Lexicon: @unchecked Sendable {
         public let score: Double
     }
 
+    struct Completion {
+        let text: String
+        /// 每個字的讀音。
+        let readings: [String]
+        let score: Double
+    }
+
     private var entries: [String: [Entry]] = [:]
     /// 單一音節（含聲調）。
     private(set) var syllables: Set<String> = []
     /// 不含聲調的注音前綴 → 以此開頭的常用字中最高分。
     private(set) var prefixBest: [String: Double] = [:]
+    /// 詞的開頭（兩個字以上）→ 以此開頭、比它長的詞中最常用的。
+    private var completions: [String: Completion] = [:]
 
     public init(contentsOf url: URL) throws {
         let data = try Data(contentsOf: url)
@@ -40,6 +49,20 @@ public final class Lexicon: @unchecked Sendable {
     }
 
     private func buildIndexes() {
+        for (reading, list) in entries where reading.contains("-") {
+            let readings = reading.split(separator: "-").map(String.init)
+            guard readings.count >= 3 else { continue }
+            // 「今天的」「好像是」這類只多一個虛詞的不值得推薦
+            for entry in list where entry.text.count == readings.count && !"的是了在也都就和與而".contains(entry.text.last!) {
+                var prefix = String(entry.text.prefix(1))
+                for c in entry.text.dropFirst().dropLast() {
+                    prefix.append(c)
+                    if entry.score > completions[prefix]?.score ?? -.infinity {
+                        completions[prefix] = Completion(text: entry.text, readings: readings, score: entry.score)
+                    }
+                }
+            }
+        }
         for (reading, list) in entries where !reading.contains("-") {
             syllables.insert(reading)
             guard let best = list.first?.score, best > -8 else { continue }
@@ -59,5 +82,9 @@ public final class Lexicon: @unchecked Sendable {
 
     func isSyllable(_ reading: String) -> Bool {
         syllables.contains(reading)
+    }
+
+    func completion(of prefix: String) -> Completion? {
+        completions[prefix]
     }
 }

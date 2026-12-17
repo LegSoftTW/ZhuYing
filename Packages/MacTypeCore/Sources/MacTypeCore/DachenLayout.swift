@@ -17,6 +17,23 @@ enum Dachen {
     /// 聲調鍵 → 詞庫裡的聲調記號（一聲不標）。
     static let tones: [Character: String] = [" ": "", "6": "ˊ", "3": "ˇ", "4": "ˋ", "7": "˙"]
 
+    private static let keyForSymbol: [Character: Character] = {
+        var map = Dictionary(uniqueKeysWithValues: symbols.map { ($1, $0) })
+        for (key, tone) in tones { if let t = tone.first { map[t] = key } }
+        return map
+    }()
+
+    /// 打出一個音節（含聲調）要按的鍵；一聲以空白結尾。
+    static func keys(for syllable: String) -> [Key]? {
+        var out: [Key] = []
+        for s in syllable {
+            guard let k = keyForSymbol[s] else { return nil }
+            out.append(Key(k))
+        }
+        if let last = syllable.last, !"ˊˇˋ˙".contains(last) { out.append(Key(" ")) }
+        return out
+    }
+
     private static let initials: Set<Character> = Set("ㄅㄆㄇㄈㄉㄊㄋㄌㄍㄎㄏㄐㄑㄒㄓㄔㄕㄖㄗㄘㄙ")
     private static let medials: Set<Character> = Set("ㄧㄨㄩ")
 

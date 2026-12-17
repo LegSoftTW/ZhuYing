@@ -37,14 +37,6 @@ import Testing
         #expect(en.committed == "up and ")
     }
 
-    @Test func tabTogglesLanguage() {
-        let t = Typist(context: .zh).type("up ")
-        t.composer.toggleLanguage()
-        #expect(t.display == "up ")
-        t.composer.toggleLanguage()
-        #expect(t.display == "因")
-    }
-
     @Test func mixedSentence() {
         let t = Typist().type(Fixture.dachen("ㄨㄛˇ ㄐㄧㄣ ㄊㄧㄢ ㄧㄠˋ") + "meeting")
         #expect(t.display == "我今天要meeting")
@@ -94,6 +86,22 @@ import Testing
         #expect(z.composer.candidates().first?.text == "up ")
     }
 
+    @Test func cursorAdvancesAfterSelection() {
+        let t = Typist().type(Fixture.dachen("ㄋㄧˇ ㄏㄠˇ ㄇㄚ˙"))
+        t.composer.moveToStart()
+        t.composer.moveRight()
+        #expect(t.composer.display.cursor == 1)
+        t.composer.select(t.composer.candidates().first { $0.text == "妳" }!)
+        #expect(t.display == "妳好嗎")
+        #expect(t.composer.display.cursor == 2)
+        // 接著按 ↓ 就是下一個字的候選
+        #expect(t.composer.candidates().contains { $0.text == "郝" })
+        // 已經在最後就留在最後
+        let e = Typist().type("su3")
+        e.composer.select(e.composer.candidates().first { $0.text == "妳" }!)
+        #expect(e.composer.display.cursor == 1)
+    }
+
     @Test func cursorMovement() {
         let t = Typist().type("su3cl3")
         t.composer.moveLeft()
@@ -106,5 +114,54 @@ import Testing
         let t = Typist().type(String(repeating: "su3", count: 30))
         #expect(!t.committed.isEmpty)
         #expect(t.composer.keys.count <= Composer.maxKeys)
+    }
+
+    @Test func backtickFullWidthSymbols() {
+        #expect(Typist().type("su3cl3`,").display == "你好，")
+        // 英文前文也一律全形
+        #expect(Typist(context: .en).type("hello`.").display == "hello。")
+        #expect(Typist().type("`[su3cl3`]").display == "「你好」")
+        #expect(Typist().type("su3`?").display == "你？")
+        // 後面不是符號鍵時，` 照原樣輸出
+        #expect(Typist().type("`ls ").enter() == "`ls ")
+        let t = Typist().type("`,")
+        #expect(t.composer.isSingleSymbol)
+        #expect(t.enter() == "，")
+    }
+
+    @Test func englishSuggestion() {
+        let t = Typist().type("inte")
+        #expect(t.composer.suggestion?.text == "rnational")
+        t.composer.acceptSuggestion()
+        #expect(t.display == "international")
+        #expect(t.composer.suggestion == nil)
+        t.type(" ")
+        #expect(t.committed == "international ")
+        // 大寫照著補
+        #expect(Typist().type("INTE").composer.suggestion?.text == "RNATIONAL")
+        // 已經是更常用的字、字母太少、游標不在最後都不推薦
+        #expect(Typist().type("the").composer.suggestion == nil)
+        #expect(Typist().type("in").composer.suggestion == nil)
+        let m = Typist().type("su3inte")
+        m.composer.moveLeft()
+        #expect(m.composer.suggestion == nil)
+    }
+
+    @Test func chineseSuggestion() {
+        let t = Typist().type(Fixture.dachen("ㄖㄣˊ ㄍㄨㄥ"))
+        #expect(t.display == "人工")
+        #expect(t.composer.suggestion?.text == "智慧")
+        t.composer.acceptSuggestion()
+        #expect(t.display == "人工智慧")
+        #expect(t.enter() == "人工智慧")
+        // 前面還有別的字也能補
+        let s = Typist().type(Fixture.dachen("ㄨㄛˇ ㄉㄜ˙ ㄒㄧㄣˋ ㄩㄥˋ"))
+        #expect(s.composer.suggestion?.text == "卡")
+        s.composer.acceptSuggestion()
+        #expect(s.enter() == "我的信用卡")
+        // 只多一個虛詞、或補完後少見很多的不推薦
+        #expect(Typist().type(Fixture.dachen("ㄐㄧㄣ ㄊㄧㄢ")).composer.suggestion == nil)
+        // 注音還沒打完時不推薦
+        #expect(Typist().type(Fixture.dachen("ㄖㄣˊ ㄍㄨㄥ") + "5").composer.suggestion == nil)
     }
 }

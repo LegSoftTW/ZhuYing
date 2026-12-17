@@ -2,7 +2,8 @@ public enum Language: String, Codable, Sendable {
     case zh, en
 }
 
-/// 一次按鍵。`char` 是實際打出的字元（Shift+a 為 "A"、Shift+, 為 "<"）。
+/// 一次按鍵。`char` 是實際打出的字元（Shift+a 為 "A"、Shift+, 為 "<"）；
+/// 用 ` 打出的全形符號也是一個按鍵，`char` 就是該符號。
 public struct Key: Equatable, Sendable {
     public let char: Character
     public let shifted: Bool
@@ -49,4 +50,16 @@ public struct Candidate: Equatable, Sendable {
     public let range: Range<Int>
     public let language: Language
     let reading: String?
+}
+
+/// 組字區結尾的補完推薦。
+public struct Suggestion: Equatable, Sendable {
+    /// 接受後會接在組字區後面的文字。
+    public let text: String
+    let keys: [Key]
+    /// 接受後整個詞固定下來的段落。
+    let pin: Segment
+
+    /// 補完後的整個詞。
+    public var completed: String { pin.text }
 }

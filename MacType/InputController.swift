@@ -6,6 +6,17 @@ import MacTypeCore
 final class InputController: IMKInputController {
     private lazy var composer = Composer(engine: Shared.engine)
     private var candidateList: [Candidate] = []
+    private var suggestionGeneration = 0
+
+    /// 英數模式：按鍵全部原樣輸出。短按 Shift 切換，所有 app 共用。
+    private static var englishOnly = false
+    private static var shiftDownAt: TimeInterval?
+    private static let shiftTapLimit: TimeInterval = 0.4
+    private static let pointerMonitor: Any? = NSEvent.addGlobalMonitorForEvents(
+        matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]) { _ in
+        shiftDownAt = nil
+        SuggestionBubble.shared.hide()
+    }
 
     private enum KeyCode {
         static let enter: UInt16 = 36, keypadEnter: UInt16 = 76, tab: UInt16 = 48
@@ -13,17 +24,20 @@ final class InputController: IMKInputController {
         static let left: UInt16 = 123, right: UInt16 = 124, down: UInt16 = 125, up: UInt16 = 126
         static let home: UInt16 = 115, end: UInt16 = 119, pageUp: UInt16 = 116, pageDown: UInt16 = 121
         static let space: UInt16 = 49
+        static let leftShift: UInt16 = 56, rightShift: UInt16 = 60
     }
 
     override func recognizedEvents(_ sender: Any!) -> Int {
-        Int(NSEvent.EventTypeMask.keyDown.rawValue)
+        Int(NSEvent.EventTypeMask([.keyDown, .flagsChanged]).rawValue)
     }
 
     override func activateServer(_ sender: Any!) {
+        _ = Self.pointerMonitor
         (sender as? IMKTextInput)?.overrideKeyboard(withKeyboardNamed: "com.apple.keylayout.ABC")
     }
 
     override func deactivateServer(_ sender: Any!) {
+        Self.shiftDownAt = nil
         hideCandidates()
         commitAll(sender as? IMKTextInput)
     }
@@ -36,7 +50,14 @@ final class InputController: IMKInputController {
     // MARK: - 按鍵
 
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
-        guard let event, event.type == .keyDown, let client = sender as? IMKTextInput else { return false }
+        guard let event, let client = sender as? IMKTextInput else { return false }
+        if event.type == .flagsChanged {
+            handleModifiers(event, client: client)
+            return false
+        }
+        guard event.type == .keyDown else { return false }
+        Self.shiftDownAt = nil
+        if Self.englishOnly { return false }
 
         if CandidatePanel.shared.isVisible {
             if handleCandidateKey(event, client: client) { return true }
@@ -67,7 +88,7 @@ final class InputController: IMKInputController {
 
         let shifted = flags.contains(.shift)
         let key = Key(c == " " ? " " : c, shifted: shifted && c != " ")
-        guard isComposable(key) else {
+        guard isComposable(key) || (composer.awaitsSymbol && Engine.isBacktickSymbolKey(c)) else {
             commitAll(client)
             return false
         }
@@ -81,7 +102,7 @@ final class InputController: IMKInputController {
         }
 
         composer.insert(key)
-        if key.char == " ", composer.shouldCommitAfterSpace {
+        if composer.isSingleSymbol || (key.char == " " && composer.shouldCommitAfterSpace) {
             commitAll(client)
             return true
         }
@@ -94,7 +115,38 @@ final class InputController: IMKInputController {
     private func isComposable(_ key: Key) -> Bool {
         if key.shifted { return true }
         let c = key.char
-        return c == " " || ("a"..."z").contains(c) || ("0"..."9").contains(c) || ",./;-'".contains(c)
+        return c == " " || ("a"..."z").contains(c) || ("0"..."9").contains(c) || ",./;-'`".contains(c)
+    }
+
+    /// 單獨短按一下 Shift（中間沒按其他鍵、沒點滑鼠）就切換英數模式。
+    private func handleModifiers(_ event: NSEvent, client: IMKTextInput) {
+        let flags = event.modifierFlags.intersection([.shift, .control, .option, .command])
+        let isShift = event.keyCode == KeyCode.leftShift || event.keyCode == KeyCode.rightShift
+        if isShift, flags == .shift {
+            Self.shiftDownAt = event.timestamp
+            return
+        }
+        defer { Self.shiftDownAt = nil }
+        guard isShift, flags.isEmpty, let down = Self.shiftDownAt,
+              event.timestamp - down < Self.shiftTapLimit else { return }
+        hideCandidates()
+        commitAll(client)
+        Self.englishOnly.toggle()
+        ModeBadge.shared.show(Self.englishOnly ? "A" : "注", near: caretRect(client))
+    }
+
+    /// 沒有組字區時的游標位置；app 不回報就用滑鼠位置。
+    private func caretRect(_ client: IMKTextInput) -> NSRect {
+        var rect = NSRect.zero
+        client.attributes(forCharacterIndex: 0, lineHeightRectangle: &rect)
+        if rect.height > 0, rect.origin != .zero { return rect }
+        let selection = client.selectedRange()
+        if selection.location != NSNotFound {
+            var actual = NSRange()
+            rect = client.firstRect(forCharacterRange: NSRange(location: selection.location, length: 0), actualRange: &actual)
+            if rect.height > 0, rect.origin != .zero { return rect }
+        }
+        return NSRect(origin: NSEvent.mouseLocation, size: .zero)
     }
 
     /// 組字區有內容時的編輯鍵。
@@ -115,7 +167,9 @@ final class InputController: IMKInputController {
         case KeyCode.end:
             composer.moveToEnd()
         case KeyCode.tab:
-            composer.toggleLanguage()
+            composer.acceptSuggestion()
+            let overflow = composer.commitOverflow()
+            if !overflow.isEmpty { insert(overflow, client: client) }
         case KeyCode.down:
             showCandidates(client)
             return true
@@ -137,9 +191,11 @@ final class InputController: IMKInputController {
         let attributes = mark(forStyle: kTSMHiliteConvertedText, at: range) as? [NSAttributedString.Key: Any] ?? [:]
         let attributed = NSAttributedString(string: text, attributes: attributes)
         client.setMarkedText(attributed, selectionRange: NSRange(location: cursor, length: 0), replacementRange: notFound)
+        updateSuggestion(client)
     }
 
     private func commitAll(_ client: IMKTextInput?) {
+        SuggestionBubble.shared.hide()
         guard let client, !composer.isEmpty else { return }
         insert(composer.commitAll(), client: client)
     }
@@ -148,11 +204,50 @@ final class InputController: IMKInputController {
         client.insertText(text, replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
     }
 
+    // MARK: - 推薦氣泡
+
+    private func updateSuggestion(_ client: IMKTextInput) {
+        suggestionGeneration += 1
+        guard let suggestion = composer.suggestion else {
+            SuggestionBubble.shared.hide()
+            return
+        }
+        placeSuggestion(suggestion.completed, client: client)
+        // 有些 app 要等畫面重排後才回報新位置，稍後再對一次
+        let generation = suggestionGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak self] in
+            guard let self, self.suggestionGeneration == generation, let client = self.client() else { return }
+            self.placeSuggestion(suggestion.completed, client: client)
+        }
+    }
+
+    private func placeSuggestion(_ text: String, client: IMKTextInput) {
+        // 組字區開頭的行框最可靠；游標在同一行時再往右移到游標的位置
+        var line = NSRect.zero
+        client.attributes(forCharacterIndex: 0, lineHeightRectangle: &line)
+        let marked = client.markedRange()
+        if line.height > 0, marked.location != NSNotFound, marked.length > 0 {
+            var actual = NSRange()
+            let start = client.firstRect(forCharacterRange: NSRange(location: marked.location, length: 0), actualRange: &actual)
+            let caret = client.firstRect(forCharacterRange: NSRange(location: marked.location + marked.length, length: 0), actualRange: &actual)
+            if start.height > 0, caret.height > 0, caret.minY == start.minY, caret.minX > start.minX {
+                line = line.offsetBy(dx: caret.minX - start.minX, dy: 0)
+            }
+        }
+        guard line.height > 0 else {
+            SuggestionBubble.shared.hide()
+            return
+        }
+        SuggestionBubble.shared.show(text, below: line)
+    }
+
     // MARK: - 候選窗
 
     private func showCandidates(_ client: IMKTextInput) {
         candidateList = composer.candidates()
         guard !candidateList.isEmpty else { return }
+        suggestionGeneration += 1
+        SuggestionBubble.shared.hide()
         var caret = NSRect.zero
         client.attributes(forCharacterIndex: 0, lineHeightRectangle: &caret)
         CandidatePanel.shared.show(candidateList.map(\.text), below: caret)

@@ -22,6 +22,10 @@ public final class Engine {
         var ambiguityMargin = 2.0
         var maxPhraseSyllables = 6
         var maxWordLength = 30
+        var suggestMinLetters = 3     // 英文打到幾個字母才推薦
+        var suggestMinSuffix = 2      // 補上的部分至少幾個字母
+        var suggestMaxDrop = 0.7      // 中文補完後的詞最多比已打的詞少見多少
+        var suggestMinScore = -6.5
     }
 
     public let lexicon: Lexicon
@@ -57,6 +61,19 @@ public final class Engine {
 
     public static func fullWidthSymbol(_ c: Character) -> String {
         fullWidth[c] ?? String(c)
+    }
+
+    /// 先按 ` 再按這些鍵，一律輸出全形符號。
+    static let backtickSymbols: [Character: Character] = {
+        var map: [Character: Character] = [
+            ",": "，", ".": "。", ";": "；", "'": "、", "\\": "、", "[": "「", "]": "」", "~": "～",
+        ]
+        for (key, symbol) in fullWidth { map[key] = symbol.first }
+        return map
+    }()
+
+    public static func isBacktickSymbolKey(_ c: Character) -> Bool {
+        backtickSymbols[c] != nil
     }
 
     // MARK: - 分析
