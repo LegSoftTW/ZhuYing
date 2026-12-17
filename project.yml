@@ -1,0 +1,30 @@
+name: MacType
+options:
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+packages:
+  MacTypeCore:
+    path: Packages/MacTypeCore
+targets:
+  MacType:
+    type: application
+    platform: macOS
+    sources:
+      - MacType
+    dependencies:
+      - package: MacTypeCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mactype.inputmethod.MacType
+        PRODUCT_NAME: MacType
+        INFOPLIST_FILE: MacType/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        SWIFT_VERSION: "5.0"
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: Apple Development
+        DEVELOPMENT_TEAM: 8P7KL4N74Y
+        ENABLE_HARDENED_RUNTIME: NO
+        COMBINE_HIDPI_IMAGES: YES
