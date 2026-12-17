@@ -7,7 +7,7 @@ A macOS input method that mixes Zhuyin (Bopomofo, Dachen layout) and English wit
 ## 安裝
 
 1. 到 [Releases](https://github.com/LegSoftTW/ZhuYing/releases/latest) 下載 `ZhuYing-<版本>.pkg`，打開後依指示安裝。
-2. 安裝完會自動加入並切換到「注英」。如果 macOS 改為打開「鍵盤」設定，請在「文字輸入 → 輸入方式」按「編輯」，再按 ＋，從「繁體中文」加入「注英」。
+2. 安裝完會自動加入並切換到「注英」。如果 macOS 改為打開「鍵盤」設定，請在「文字輸入 → 輸入方式」按「編輯」，再按 ＋，從「繁體中文」加入「注英」。清單裡找不到「注英」時，先登出再登入。
 3. 之後從選單列的輸入法選單切換。
 
 需要 macOS 14 以上，Apple 晶片與 Intel 都支援。
