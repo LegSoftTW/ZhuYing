@@ -1,0 +1,14 @@
+#!/bin/zsh
+# 以目前登入的使用者身分向系統註冊、啟用並選取注英。
+APP="/Library/Input Methods/ZhuYing.app"
+user=$(stat -f%Su /dev/console)
+[[ -n $user && $user != root && $user != loginwindow ]] || exit 0
+uid=$(id -u "$user")
+home=$(dscl . -read "/Users/$user" NFSHomeDirectory | awk '{print $2}')
+
+# 從原始碼安裝過的個人版本會跟這份重複，移除它。
+rm -rf "$home/Library/Input Methods/ZhuYing.app"
+
+launchctl asuser "$uid" sudo -u "$user" "$APP/Contents/MacOS/ZhuYing" install || true
+launchctl asuser "$uid" sudo -u "$user" open "$APP" || true
+exit 0

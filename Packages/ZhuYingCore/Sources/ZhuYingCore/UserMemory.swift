@@ -23,7 +23,7 @@ public final class UserMemory {
 
     public static var defaultURL: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("MacType/user.json")
+            .appendingPathComponent("ZhuYing/user.json")
     }
 
     func phrases(for reading: String) -> [String: Int] {

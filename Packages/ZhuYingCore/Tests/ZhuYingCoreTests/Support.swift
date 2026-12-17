@@ -1,4 +1,4 @@
-@testable import MacTypeCore
+@testable import ZhuYingCore
 
 enum Fixture {
     private static let shared: Engine = try! Engine.load(memoryURL: nil)

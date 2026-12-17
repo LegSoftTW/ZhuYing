@@ -1,5 +1,5 @@
 import Testing
-@testable import MacTypeCore
+@testable import ZhuYingCore
 
 @Suite struct ComposerTests {
     @Test func chinese() {

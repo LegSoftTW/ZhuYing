@@ -1,14 +1,18 @@
 # 注英
 
-不用切換中／英的 macOS 輸入法（大千注音＋英文）。直接打字，能拼成注音就出中文，是英文字就出英文；按著 Shift 打的字一律是英文。打到一半會在游標下方的小氣泡推薦補完的詞，按 Tab 接受。
+不用切換中／英的 macOS 輸入法：大千注音＋英文。直接打字，能拼成注音就出中文，是英文字就出英文；按著 Shift 打的字一律是英文。打到一半，游標下方的小氣泡會推薦補完的詞，按 Tab 接受。
+
+A macOS input method that mixes Zhuyin (Bopomofo, Dachen layout) and English without switching modes: it decides per word whether you are typing Chinese or English.
 
 ## 安裝
 
-```bash
-./scripts/install.sh
-```
+1. 到 [Releases](https://github.com/LegSoftTW/ZhuYing/releases/latest) 下載 `ZhuYing-<版本>.pkg`，打開後依指示安裝。
+2. 安裝完會自動加入並切換到「注英」。如果 macOS 改為打開「鍵盤」設定，請在「文字輸入 → 輸入方式」按「編輯」，再按 ＋，從「繁體中文」加入「注英」。
+3. 之後從選單列的輸入法選單切換。
 
-建置 Release 版、安裝到 `~/Library/Input Methods`，並向系統註冊、啟用。之後在選單列的輸入法選單切換到「注英」即可。
+需要 macOS 14 以上，Apple 晶片與 Intel 都支援。
+
+如果打開安裝檔時 macOS 說無法驗證開發者：到「系統設定 → 隱私權與安全性」，在下方按「強制打開」。
 
 ## 用法
 
@@ -25,18 +29,59 @@
 | Tab | 接受游標下方氣泡推薦的詞（`inte` → international、人工 → 人工智慧） |
 | ←→ / Backspace / Esc | 移動游標／刪除／清空組字區 |
 
-選過的字與中英判斷會記在 `~/Library/Application Support/MacType/user.json`，之後優先使用。
+## 隱私
 
-## 開發
+注英完全在本機運作，不連網路。選過的字與中英判斷記在 `~/Library/Application Support/ZhuYing/user.json`，只用來讓之後的判斷更準。
 
-- `Packages/MacTypeCore`：判斷引擎（純 Swift，可單元測試）
-  - `Engine`：把按鍵串當成格子圖（中文詞、英文字、數字、標點都是邊），用 Viterbi 找最佳切法；中文詞頻與英文字頻都是 log10 機率，可直接比較，中英切換有懲罰，所以會傾向延續前文的語言。
+## 移除
+
+```bash
+sudo rm -rf "/Library/Input Methods/ZhuYing.app"
+rm -rf ~/Library/Input\ Methods/ZhuYing.app ~/Library/Application\ Support/ZhuYing
+```
+
+再到「系統設定 → 鍵盤 → 輸入方式」把注英移除，或登出再登入。
+
+## 從原始碼建置
+
+需要 Xcode 16 以上與 [XcodeGen](https://github.com/yonaskolb/XcodeGen)（`brew install xcodegen`）。
+
+```bash
+./scripts/install.sh
+```
+
+建置 Release 版、安裝到 `~/Library/Input Methods`，並向系統註冊、啟用。不需要 Apple 開發者帳號。
+
+`./scripts/package.sh` 會打包成安裝檔 `build/ZhuYing-<版本>.pkg`。
+
+## 架構
+
+- `Packages/ZhuYingCore`：判斷引擎（純 Swift，可單元測試）
+  - `Engine`：把按鍵串當成格子圖（中文詞、英文字、數字、標點都是邊），用 Viterbi 找最佳切法。中文詞頻與英文字頻都換成 log10 機率，可以直接比較；中英切換有懲罰，所以會傾向延續前文的語言。
   - `Composer`：組字區狀態、游標、候選字、補完推薦、送出時機。
-- `MacType/`：InputMethodKit 外殼、候選窗、推薦氣泡與模式提示。
-- 測試：`cd Packages/MacTypeCore && swift test`（含 5000 個英文字、3000 個中文詞的判斷正確率回歸測試）。
+- `ZhuYing/`：InputMethodKit 外殼、候選窗、推薦氣泡與模式提示。
+- 測試：`cd Packages/ZhuYingCore && swift test`（含 5000 個英文字、3000 個中文詞的判斷正確率回歸測試）。
 - 重新產生詞庫：`./scripts/build-data.sh`
 
-## 資料來源
+參與開發請看 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
-- 中文詞庫：[McBopomofo](https://github.com/openvanilla/McBopomofo)（MIT，授權見 `Packages/MacTypeCore/Sources/MacTypeCore/Resources/LICENSE-McBopomofo.txt`）
-- 英文字頻：[wordfreq](https://github.com/rspeer/wordfreq)（資料採 CC BY-SA 4.0）
+## 發布
+
+推送 `v` 開頭的 tag（例如 `v0.1.0`）後，GitHub Actions 會跑測試、打包安裝檔並建立 Release。
+
+在倉庫的 Actions secrets 設定以下項目，安裝檔就會簽章並經 Apple 公證，使用者打開時不會出現警告；沒設定就產生未簽章的安裝檔。
+
+| Secret | 內容 |
+|---|---|
+| `MACOS_CERTIFICATES_P12` | Developer ID Application 與 Developer ID Installer 憑證（含私鑰）匯出成同一個 .p12，再以 base64 編碼 |
+| `MACOS_CERTIFICATES_PASSWORD` | 上述 .p12 的密碼 |
+| `NOTARY_KEY` | App Store Connect API 金鑰（.p8）的 base64 編碼 |
+| `NOTARY_KEY_ID` | API 金鑰 ID |
+| `NOTARY_ISSUER_ID` | API 金鑰的 Issuer ID |
+
+## 授權
+
+程式碼採 [MIT 授權](LICENSE)。內含的詞庫資料另有授權，見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)：
+
+- 中文詞庫取自 [McBopomofo 小麥注音](https://github.com/openvanilla/McBopomofo)（MIT）
+- 英文字頻取自 [wordfreq](https://github.com/rspeer/wordfreq)（資料採 CC BY-SA 4.0）

@@ -1,3 +1,11 @@
+# English word frequencies (Zipf scale), derived from wordfreq by Robyn Speer:
+# https://github.com/rspeer/wordfreq
+# This file is licensed under CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/
+# wordfreq includes data from Google Books Ngrams (http://books.google.com/ngrams),
+# the Leeds Internet Corpus, Wikipedia, ParaCrawl, OPUS OpenSubtitles 2018
+# (http://www.opensubtitles.org/), the SUBTLEX word lists by Marc Brysbaert et al.
+# (freely available data: http://crr.ugent.be/programs-data/subtitle-frequencies),
+# and Twitter.
 the 7.73
 to 7.43
 and 7.41

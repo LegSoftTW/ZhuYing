@@ -1,0 +1,25 @@
+name: 回報問題
+description: 判斷錯誤、無法輸入或畫面異常
+body:
+  - type: textarea
+    id: keys
+    attributes:
+      label: 按了哪些鍵
+      description: 例如 `su3cl3`、`up `；前文是中文還是英文
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 預期與實際的結果
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: 在哪個 App 裡打字
+  - type: input
+    id: version
+    attributes:
+      label: 注英與 macOS 版本
+      placeholder: 注英 0.1.0、macOS 26.2

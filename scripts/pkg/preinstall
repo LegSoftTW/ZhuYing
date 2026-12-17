@@ -1,0 +1,4 @@
+#!/bin/zsh
+# 安裝前結束舊版，讓系統載入新版。
+pkill -x ZhuYing || true
+exit 0

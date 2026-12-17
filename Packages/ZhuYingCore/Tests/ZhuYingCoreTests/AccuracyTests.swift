@@ -1,12 +1,12 @@
 import Foundation
 import Testing
-@testable import MacTypeCore
+@testable import ZhuYingCore
 
 /// 大量常用英文字與中文詞的判斷正確率。
 @Suite struct AccuracyTests {
     static let englishWords: [String] = {
         let url = try! Engine.resource("english")
-        return try! String(contentsOf: url, encoding: .utf8).split(separator: "\n")
+        return try! String(contentsOf: url, encoding: .utf8).split(separator: "\n").filter { !$0.hasPrefix("#") }
             .prefix(5000).map { String($0.split(separator: " ")[0]) }
     }()
 

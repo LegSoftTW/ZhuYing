@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds MacType's lexicon and English word list.
+"""Builds ZhuYing's lexicon and English word list.
 
 Chinese: reads McBopomofo's raw data files (MIT) as plain data and scores them
 the same way McBopomofo's own compiler does (phrase.occ -> log10 frequency,
@@ -81,12 +81,25 @@ def build_chinese(data, out):
     print(f"lexicon: {len(entries)} entries")
 
 
+ENGLISH_HEADER = """\
+# English word frequencies (Zipf scale), derived from wordfreq by Robyn Speer:
+# https://github.com/rspeer/wordfreq
+# This file is licensed under CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/
+# wordfreq includes data from Google Books Ngrams (http://books.google.com/ngrams),
+# the Leeds Internet Corpus, Wikipedia, ParaCrawl, OPUS OpenSubtitles 2018
+# (http://www.opensubtitles.org/), the SUBTLEX word lists by Marc Brysbaert et al.
+# (freely available data: http://crr.ugent.be/programs-data/subtitle-frequencies),
+# and Twitter.
+"""
+
+
 def build_english(out, limit=80000):
     from wordfreq import top_n_list, zipf_frequency
 
     word = re.compile(r"^[a-z]+(?:['-][a-z]+)*$")
     n = 0
     with open(out / "english.txt", "w", encoding="utf-8") as f:
+        f.write(ENGLISH_HEADER)
         for w in top_n_list("en", limit * 2):
             if not word.match(w):
                 continue

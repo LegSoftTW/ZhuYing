@@ -27,9 +27,9 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>InputMethodConnectionName</key>
-	<string>MacType_Connection</string>
+	<string>ZhuYing_Connection</string>
 	<key>InputMethodServerControllerClass</key>
-	<string>MacTypeInputController</string>
+	<string>ZhuYingInputController</string>
 	<key>TISIntendedLanguage</key>
 	<string>zh-Hant</string>
 	<key>TISInputSourceID</key>

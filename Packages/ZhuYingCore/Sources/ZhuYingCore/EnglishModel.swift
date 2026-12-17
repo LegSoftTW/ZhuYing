@@ -8,7 +8,7 @@ public final class EnglishModel: @unchecked Sendable {
 
     public init(contentsOf url: URL) throws {
         let text = try String(contentsOf: url, encoding: .utf8)
-        for line in text.split(separator: "\n") {
+        for line in text.split(separator: "\n") where !line.hasPrefix("#") {
             let parts = line.split(separator: " ")
             guard parts.count == 2, let zipf = Double(parts[1]) else { continue }
             let word = String(parts[0])

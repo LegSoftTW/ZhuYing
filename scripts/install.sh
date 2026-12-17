@@ -1,5 +1,5 @@
 #!/bin/zsh
-# 建置 Release 版並安裝到 ~/Library/Input Methods，然後向系統註冊、啟用。
+# 從原始碼建置 Release 版並安裝到 ~/Library/Input Methods，然後向系統註冊、啟用。
 set -euo pipefail
 
 ROOT=${0:A:h:h}
@@ -7,14 +7,20 @@ DEST="$HOME/Library/Input Methods"
 BUILD="$ROOT/build"
 
 cd "$ROOT"
+command -v xcodegen >/dev/null || { echo "需要 XcodeGen：brew install xcodegen" >&2; exit 1; }
+if [[ -e "/Library/Input Methods/ZhuYing.app" ]]; then
+  echo "已經用安裝檔裝過注英，請先移除：sudo rm -rf '/Library/Input Methods/ZhuYing.app'" >&2
+  exit 1
+fi
+
 xcodegen generate --quiet
-xcodebuild -project MacType.xcodeproj -scheme MacType -configuration Release -destination 'generic/platform=macOS' \
+xcodebuild -project ZhuYing.xcodeproj -scheme ZhuYing -configuration Release -destination 'generic/platform=macOS' \
   -derivedDataPath "$BUILD" build -quiet
 
-pkill -x MacType || true
+pkill -x ZhuYing || true
 mkdir -p "$DEST"
-rm -rf "$DEST/MacType.app"
-cp -R "$BUILD/Build/Products/Release/MacType.app" "$DEST/"
-"$DEST/MacType.app/Contents/MacOS/MacType" install
-open "$DEST/MacType.app"
-echo "已安裝：$DEST/MacType.app"
+rm -rf "$DEST/ZhuYing.app"
+cp -R "$BUILD/Build/Products/Release/ZhuYing.app" "$DEST/"
+"$DEST/ZhuYing.app/Contents/MacOS/ZhuYing" install
+open "$DEST/ZhuYing.app"
+echo "已安裝：$DEST/ZhuYing.app"

@@ -1,7 +1,7 @@
 import Carbon
 import Cocoa
 import InputMethodKit
-import MacTypeCore
+import ZhuYingCore
 
 enum Shared {
     static let engine: Engine = {
@@ -13,15 +13,22 @@ enum Shared {
     }()
 }
 
-/// `MacType install`：向系統註冊並啟用輸入法。
+/// `ZhuYing install`：向系統註冊並啟用輸入法。新版 macOS 不讓程式自行啟用時，打開鍵盤設定讓使用者加入。
 if CommandLine.arguments.dropFirst().first == "install" {
-    let url = Bundle.main.bundleURL as CFURL
-    TISRegisterInputSource(url)
+    TISRegisterInputSource(Bundle.main.bundleURL as CFURL)
     let filter = [kTISPropertyBundleID as String: Bundle.main.bundleIdentifier!] as CFDictionary
     let sources = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource] ?? []
     for source in sources {
         TISEnableInputSource(source)
         TISSelectInputSource(source)
+    }
+    let current = TISCreateInputSourceList(filter, false)?.takeRetainedValue() as? [TISInputSource] ?? []
+    let enabled = current.contains { source in
+        guard let value = TISGetInputSourceProperty(source, kTISPropertyInputSourceIsEnabled) else { return false }
+        return CFBooleanGetValue(Unmanaged<CFBoolean>.fromOpaque(value).takeUnretainedValue())
+    }
+    if !sources.isEmpty && !enabled {
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")!)
     }
     exit(sources.isEmpty ? 1 : 0)
 }

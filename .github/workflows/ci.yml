@@ -1,0 +1,22 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: 單元測試
+        run: swift test
+        working-directory: Packages/ZhuYingCore
+      - name: 建置安裝檔
+        run: |
+          brew install xcodegen
+          ./scripts/package.sh

@@ -1,8 +1,8 @@
 import Cocoa
 import InputMethodKit
-import MacTypeCore
+import ZhuYingCore
 
-@objc(MacTypeInputController)
+@objc(ZhuYingInputController)
 final class InputController: IMKInputController {
     private lazy var composer = Composer(engine: Shared.engine)
     private var candidateList: [Candidate] = []
