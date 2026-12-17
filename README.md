@@ -8,7 +8,7 @@ A macOS input method that mixes Zhuyin (Bopomofo, Dachen layout) and English wit
 
 1. 到 [Releases](https://github.com/LegSoftTW/ZhuYing/releases/latest) 下載 `ZhuYing-<版本>.pkg`，打開後依指示安裝。
 2. 安裝完會自動加入並切換到「注英」。如果 macOS 改為打開「鍵盤」設定，請在「文字輸入 → 輸入方式」按「編輯」，再按 ＋，從「繁體中文」加入「注英」。清單裡找不到「注英」時，先登出再登入。
-3. 之後從選單列的輸入法選單切換。
+3. 之後從選單列的輸入法選單切換。有新版時會自動跳出更新視窗，也可以在輸入法選單按「檢查更新…」。
 
 需要 macOS 14 以上，Apple 晶片與 Intel 都支援。
 
@@ -31,7 +31,7 @@ A macOS input method that mixes Zhuyin (Bopomofo, Dachen layout) and English wit
 
 ## 隱私
 
-注英完全在本機運作，不連網路。選過的字與中英判斷記在 `~/Library/Application Support/ZhuYing/user.json`，只用來讓之後的判斷更準。
+打的字只在本機處理，不會傳出去。注英唯一的連網是每天向 GitHub 檢查一次有沒有新版本。選過的字與中英判斷記在 `~/Library/Application Support/ZhuYing/user.json`，只用來讓之後的判斷更準。
 
 ## 移除
 
@@ -67,21 +67,26 @@ rm -rf ~/Library/Input\ Methods/ZhuYing.app ~/Library/Application\ Support/ZhuYi
 
 ## 發布
 
-推送 `v` 開頭的 tag（例如 `v0.1.0`）後，GitHub Actions 會跑測試、打包安裝檔並建立 Release。
+推送到 `main` 後，GitHub Actions 會跑測試、打包安裝檔並自動建立新版的 Release；只改文件不會發布。版本號是 `project.yml` 的 `MARKETING_VERSION`（主.次）加上提交數，例如 `0.1.57`。要升主版本或次版本時改 `MARKETING_VERSION`。
 
-在倉庫的 Actions secrets 設定以下項目，安裝檔就會簽章並經 Apple 公證，使用者打開時不會出現警告；沒設定就產生未簽章的安裝檔。
+已安裝的注英透過 [Sparkle](https://sparkle-project.org) 每天檢查最新 Release 附的 `appcast.xml`，有新版就提示更新。
+
+在倉庫的 Actions secrets 設定以下項目：
 
 | Secret | 內容 |
 |---|---|
+| `SPARKLE_PRIVATE_KEY` | 自動更新的 EdDSA 私鑰（`generate_keys -x` 匯出的內容）。沒設定就不產生 `appcast.xml`，已安裝的使用者收不到更新 |
 | `MACOS_CERTIFICATES_P12` | Developer ID Application 與 Developer ID Installer 憑證（含私鑰）匯出成同一個 .p12，再以 base64 編碼 |
 | `MACOS_CERTIFICATES_PASSWORD` | 上述 .p12 的密碼 |
 | `NOTARY_KEY` | App Store Connect API 金鑰（.p8）的 base64 編碼 |
 | `NOTARY_KEY_ID` | API 金鑰 ID |
 | `NOTARY_ISSUER_ID` | API 金鑰的 Issuer ID |
 
+後五項讓安裝檔簽章並經 Apple 公證，使用者打開時不會出現警告；沒設定就產生未簽章的安裝檔。
+
 ## 授權
 
-程式碼採 [MIT 授權](LICENSE)。內含的詞庫資料另有授權，見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)：
+程式碼採 [MIT 授權](LICENSE)。內含的詞庫資料與 Sparkle 另有授權，見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)：
 
 - 中文詞庫取自 [McBopomofo 小麥注音](https://github.com/openvanilla/McBopomofo)（MIT）
 - 英文字頻取自 [wordfreq](https://github.com/rspeer/wordfreq)（資料採 CC BY-SA 4.0）

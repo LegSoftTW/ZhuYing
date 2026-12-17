@@ -13,9 +13,10 @@ if [[ -e "/Library/Input Methods/ZhuYing.app" ]]; then
   exit 1
 fi
 
+read VERSION BUILD_NUMBER < <("$ROOT/scripts/version.sh")
 xcodegen generate --quiet
 xcodebuild -project ZhuYing.xcodeproj -scheme ZhuYing -configuration Release -destination 'generic/platform=macOS' \
-  -derivedDataPath "$BUILD" build -quiet
+  -derivedDataPath "$BUILD" MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" build -quiet
 
 pkill -x ZhuYing || true
 mkdir -p "$DEST"

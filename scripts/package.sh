@@ -1,5 +1,5 @@
 #!/bin/zsh
-# 建置 Release 版並打包成安裝檔 build/ZhuYing-<版本>.pkg，安裝到 /Library/Input Methods。
+# 建置 Release 版並打包成安裝檔 build/ZhuYing-<版本>.pkg，安裝到 /Library/Input Methods。版本號由 scripts/version.sh 產生。
 #
 # 簽章與公證會自動判斷：
 # - 鑰匙圈裡有 Developer ID Application 憑證：用它簽 App（否則 ad-hoc 簽章）
@@ -8,9 +8,7 @@
 set -euo pipefail
 
 ROOT=${0:A:h:h}
-VERSION=${1:-$(git -C "$ROOT" describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || true)}
-VERSION=${VERSION:-0.0.0}
-BUILD_NUMBER=${BUILD_NUMBER:-$(git -C "$ROOT" rev-list --count HEAD)}
+read VERSION BUILD_NUMBER < <("$ROOT/scripts/version.sh")
 BUILD="$ROOT/build"
 OUT="$BUILD/ZhuYing-$VERSION.pkg"
 
@@ -27,7 +25,7 @@ xcodegen generate --quiet
 signing=()
 if [[ -n $APP_IDENTITY ]]; then
   team=${APP_IDENTITY##*\(}; team=${team%\)}
-  signing=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$APP_IDENTITY" DEVELOPMENT_TEAM="$team" OTHER_CODE_SIGN_FLAGS=--timestamp)
+  signing=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$APP_IDENTITY" DEVELOPMENT_TEAM="$team" ENABLE_HARDENED_RUNTIME=YES OTHER_CODE_SIGN_FLAGS=--timestamp)
   echo "App 簽章：$APP_IDENTITY"
 else
   echo "App 簽章：ad-hoc"

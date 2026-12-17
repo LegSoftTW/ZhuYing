@@ -31,6 +31,16 @@ final class InputController: IMKInputController {
         Int(NSEvent.EventTypeMask([.keyDown, .flagsChanged]).rawValue)
     }
 
+    override func menu() -> NSMenu! {
+        let menu = NSMenu()
+        menu.addItem(withTitle: "檢查更新…", action: #selector(checkForUpdates(_:)), keyEquivalent: "")
+        return menu
+    }
+
+    @objc private func checkForUpdates(_ sender: Any?) {
+        Updater.shared.checkForUpdates()
+    }
+
     override func activateServer(_ sender: Any!) {
         _ = Self.pointerMonitor
         (sender as? IMKTextInput)?.overrideKeyboard(withKeyboardNamed: "com.apple.keylayout.ABC")

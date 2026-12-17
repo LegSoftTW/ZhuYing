@@ -2,10 +2,18 @@ name: Release
 
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - ".github/ISSUE_TEMPLATE/**"
 
 permissions:
   contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -46,11 +54,25 @@ jobs:
         env:
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
-          BUILD_NUMBER: ${{ github.run_number }}
         run: |
           brew install xcodegen
-          ./scripts/package.sh "${GITHUB_REF_NAME#v}"
+          ./scripts/package.sh
+          read -r version _ < <(./scripts/version.sh)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: 產生自動更新清單
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          if [[ -n "$SPARKLE_PRIVATE_KEY" ]]; then
+            echo "$SPARKLE_PRIVATE_KEY" > "$RUNNER_TEMP/sparkle.key"
+            SPARKLE_KEY_FILE="$RUNNER_TEMP/sparkle.key" ./scripts/appcast.sh "build/ZhuYing-$VERSION.pkg" \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION"
+            rm "$RUNNER_TEMP/sparkle.key"
+          fi
       - name: 發布
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" build/ZhuYing-*.pkg --title "注英 ${GITHUB_REF_NAME}" --generate-notes
+        run: |
+          files=("build/ZhuYing-$VERSION.pkg")
+          [[ -f build/appcast.xml ]] && files+=(build/appcast.xml)
+          gh release create "v$VERSION" "${files[@]}" --target "$GITHUB_SHA" --title "注英 $VERSION" --generate-notes

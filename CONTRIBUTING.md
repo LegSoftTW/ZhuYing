@@ -15,6 +15,7 @@
 2. 改了 `Engine` 的分數或參數，`AccuracyTests` 的正確率不能下降。
 3. 要實際打字測試時，`./scripts/install.sh` 會建置並安裝到 `~/Library/Input Methods`。
 4. 候選窗、推薦氣泡等畫面，深色與淺色模式都要看過。
+5. 合併到 `main` 就會自動發布新版，請確認測試都通過。
 
 ## 回報判斷錯誤
 

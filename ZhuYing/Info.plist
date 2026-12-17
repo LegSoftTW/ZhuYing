@@ -43,5 +43,17 @@
 	<string>MenuIcon.pdf</string>
 	<key>TISIconIsTemplate</key>
 	<true/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/LegSoftTW/ZhuYing/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>gFr3S5l9ZDMYGGBszZwfhq6BiwLT028vMP8evBtu0Sw=</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SURequireSignedFeed</key>
+	<true/>
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 </dict>
 </plist>

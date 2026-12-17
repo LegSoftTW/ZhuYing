@@ -38,5 +38,6 @@ guard let server = IMKServer(name: name, bundleIdentifier: Bundle.main.bundleIde
     fatalError("無法建立 IMKServer")
 }
 _ = server
+Updater.shared.start()
 DispatchQueue.global(qos: .userInitiated).async { _ = Shared.engine }
 NSApplication.shared.run()
