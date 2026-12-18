@@ -34,6 +34,11 @@ public final class UserMemory {
         lock.withLock { store.languages[keys] }
     }
 
+    /// 偏好某種語言的按鍵字串中最長的長度（沒有就是 0）。
+    func longestKeys(for language: Language) -> Int {
+        lock.withLock { store.languages.filter { $0.value == language }.keys.map(\.count).max() ?? 0 }
+    }
+
     func wordCount(_ word: String) -> Int {
         lock.withLock { store.words[word.lowercased()] ?? 0 }
     }
@@ -48,6 +53,12 @@ public final class UserMemory {
 
     func recordWord(_ word: String) {
         lock.withLock { store.words[word.lowercased(), default: 0] += 1 }
+    }
+
+    /// 清掉所有學習記錄。
+    public func clear() {
+        lock.withLock { store = Store() }
+        save()
     }
 
     func save() {

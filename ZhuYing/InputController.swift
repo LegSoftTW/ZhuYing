@@ -25,16 +25,58 @@ final class InputController: IMKInputController {
         static let home: UInt16 = 115, end: UInt16 = 119, pageUp: UInt16 = 116, pageDown: UInt16 = 121
         static let space: UInt16 = 49
         static let leftShift: UInt16 = 56, rightShift: UInt16 = 60
+        /// 數字鍵盤上會輸出字元的鍵：0–9 . * + - / = 與 Clear（不含 Enter）。
+        static let keypad: Set<UInt16> = [65, 67, 69, 71, 75, 78, 81, 82, 83, 84, 85, 86, 87, 88, 89, 91, 92]
     }
 
     override func recognizedEvents(_ sender: Any!) -> Int {
         Int(NSEvent.EventTypeMask([.keyDown, .flagsChanged]).rawValue)
     }
 
+    // MARK: - 輸入法選單
+
     override func menu() -> NSMenu! {
         let menu = NSMenu()
-        menu.addItem(withTitle: "檢查更新…", action: #selector(checkForUpdates(_:)), keyEquivalent: "")
+        func add(_ title: String, _ action: Selector, checked: Bool? = nil) {
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            if let checked { item.state = checked ? .on : .off }
+        }
+        add("推薦詞", #selector(toggleSuggestions(_:)), checked: Settings.suggestions)
+        add("短按 Shift 切換英數", #selector(toggleShiftTogglesEnglish(_:)), checked: Settings.shiftTogglesEnglish)
+        add("清除學習記錄…", #selector(clearMemory(_:)))
+        menu.addItem(.separator())
+        add("自動檢查更新", #selector(toggleAutomaticUpdates(_:)), checked: Updater.shared.automaticallyChecks)
+        add("檢查更新…", #selector(checkForUpdates(_:)))
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        let about = menu.addItem(withTitle: "注英 \(version)", action: nil, keyEquivalent: "")
+        about.isEnabled = false
         return menu
+    }
+
+    @objc private func toggleSuggestions(_ sender: Any?) {
+        Settings.suggestions.toggle()
+        SuggestionBubble.shared.hide()
+    }
+
+    @objc private func toggleShiftTogglesEnglish(_ sender: Any?) {
+        Settings.shiftTogglesEnglish.toggle()
+        Self.englishOnly = false
+    }
+
+    @objc private func clearMemory(_ sender: Any?) {
+        NSApp.activate()
+        let alert = NSAlert()
+        alert.messageText = "清除學習記錄？"
+        alert.informativeText = "選過的字與中英判斷會全部清掉，無法復原。"
+        alert.addButton(withTitle: "清除").hasDestructiveAction = true
+        alert.addButton(withTitle: "取消")
+        if alert.runModal() == .alertFirstButtonReturn {
+            Shared.engine.memory.clear()
+        }
+    }
+
+    @objc private func toggleAutomaticUpdates(_ sender: Any?) {
+        Updater.shared.automaticallyChecks.toggle()
     }
 
     @objc private func checkForUpdates(_ sender: Any?) {
@@ -68,6 +110,14 @@ final class InputController: IMKInputController {
         guard event.type == .keyDown else { return false }
         Self.shiftDownAt = nil
         if Self.englishOnly { return false }
+        composer.suggestsCompletions = Settings.suggestions
+
+        // 數字鍵盤一律輸出原字元，也不拿來選候選字
+        if KeyCode.keypad.contains(event.keyCode) {
+            hideCandidates()
+            commitAll(client)
+            return false
+        }
 
         if CandidatePanel.shared.isVisible {
             if handleCandidateKey(event, client: client) { return true }
@@ -86,12 +136,6 @@ final class InputController: IMKInputController {
 
         guard let chars = event.characters, chars.count == 1, let c = chars.first, c.isASCII,
               let ascii = c.asciiValue, ascii >= 0x20, ascii < 0x7F else {
-            commitAll(client)
-            return false
-        }
-
-        // 數字鍵盤一律輸出原字元
-        if flags.contains(.numericPad) {
             commitAll(client)
             return false
         }
@@ -137,7 +181,7 @@ final class InputController: IMKInputController {
             return
         }
         defer { Self.shiftDownAt = nil }
-        guard isShift, flags.isEmpty, let down = Self.shiftDownAt,
+        guard isShift, flags.isEmpty, Settings.shiftTogglesEnglish, let down = Self.shiftDownAt,
               event.timestamp - down < Self.shiftTapLimit else { return }
         hideCandidates()
         commitAll(client)

@@ -15,6 +15,11 @@ final class Updater: NSObject, SPUStandardUserDriverDelegate, UNUserNotification
         controller.startUpdater()
     }
 
+    var automaticallyChecks: Bool {
+        get { controller.updater.automaticallyChecksForUpdates }
+        set { controller.updater.automaticallyChecksForUpdates = newValue }
+    }
+
     func checkForUpdates() {
         NSApp.activate()
         controller.checkForUpdates(nil)

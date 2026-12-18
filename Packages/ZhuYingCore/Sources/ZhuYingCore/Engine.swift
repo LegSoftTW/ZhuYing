@@ -22,6 +22,7 @@ public final class Engine {
         var ambiguityMargin = 2.0
         var maxPhraseSyllables = 6
         var maxWordLength = 30
+        var literalSlot = 7           // 原樣按鍵與注音放在候選窗第一頁最後兩格（第 8、9 個）
         var suggestMinLetters = 3     // 英文打到幾個字母才推薦
         var suggestMinSuffix = 2      // 補上的部分至少幾個字母
         var suggestMaxDrop = 0.7      // 中文補完後的詞最多比已打的詞少見多少
@@ -94,8 +95,9 @@ public final class Engine {
             syllables[i] = syllable(keys, at: i, locked: locked)
         }
         var edges: [[Segment]] = Array(repeating: [], count: n)
+        let literalLength = memory.longestKeys(for: .en)
         for i in 0..<n {
-            edges[i] = makeEdges(keys, from: i, syllables: syllables, locked: locked)
+            edges[i] = makeEdges(keys, from: i, syllables: syllables, locked: locked, literalLength: literalLength)
         }
         for pin in pins where pin.range.upperBound <= n {
             edges[pin.range.lowerBound].append(pin)
@@ -132,7 +134,8 @@ public final class Engine {
         return nil
     }
 
-    private func makeEdges(_ keys: [Key], from i: Int, syllables: [(end: Int, reading: String)?], locked: [Bool]) -> [Segment] {
+    private func makeEdges(_ keys: [Key], from i: Int, syllables: [(end: Int, reading: String)?], locked: [Bool],
+                           literalLength: Int) -> [Segment] {
         let n = keys.count
         let key = keys[i]
         var out: [Segment] = []
@@ -223,6 +226,16 @@ public final class Engine {
         }
         if key.isSpace {
             add(i..<(i + 1), " ", nil, .space, tuning.spaceScore)
+        }
+
+        // 使用者選過原樣輸出的按鍵（例如「2. 」不要變成「都」）
+        var q = i
+        while q < n, q - i < literalLength {
+            q += 1
+            let raw = rawText(keys[i..<q])
+            if memory.language(for: raw) == .en {
+                add(i..<q, raw, .en, .unknown, tuning.userWordScore)
+            }
         }
 
         // 保底：任何按鍵都能原樣輸出，確保一定有解
@@ -357,6 +370,18 @@ public final class Engine {
                     list.append(Candidate(text: entry.text, range: start..<range.upperBound, language: .zh, reading: reading))
                 }
             }
+            // 原樣按鍵與注音
+            var literals = [Candidate(text: rawText(keys[range]), range: range, language: .en, reading: nil)]
+            var symbols = ""
+            var p = range.lowerBound
+            while p < range.upperBound, let s = analysis.syllables[p] {
+                symbols += s.reading
+                p = s.end
+            }
+            if !symbols.isEmpty {
+                literals.append(Candidate(text: symbols, range: range, language: .zh, reading: nil))
+            }
+            list.insert(contentsOf: literals, at: min(list.count, tuning.literalSlot))
         } else if segment.language != .zh {
             list.append(Candidate(text: segment.text, range: range, language: .en, reading: nil))
         }

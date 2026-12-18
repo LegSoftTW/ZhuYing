@@ -37,8 +37,8 @@ final class Typist {
     let composer: Composer
     var committed = ""
 
-    init(context: Language? = nil) {
-        composer = Composer(engine: Fixture.engine())
+    init(context: Language? = nil, engine: Engine = Fixture.engine()) {
+        composer = Composer(engine: engine)
         composer.context = context
     }
 

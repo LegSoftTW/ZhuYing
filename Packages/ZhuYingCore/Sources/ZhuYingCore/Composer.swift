@@ -8,6 +8,8 @@ public final class Composer {
     public private(set) var segments: [Segment] = []
     /// 前一次送出的文字是中文還是英文，作為判斷的前文。
     public var context: Language?
+    /// 關掉時不提供補完推薦。
+    public var suggestsCompletions = true
 
     private var pins: [Segment] = []
     private var analysis: Engine.Analysis?
@@ -188,7 +190,7 @@ public final class Composer {
 
     /// 游標在最後時，接在組字區後面的推薦：英文字補完，或中文詞補完。
     public var suggestion: Suggestion? {
-        guard cursor == keys.count, let last = segments.last else { return nil }
+        guard suggestsCompletions, cursor == keys.count, let last = segments.last else { return nil }
         return last.language == .en ? englishSuggestion(last) : chineseSuggestion()
     }
 

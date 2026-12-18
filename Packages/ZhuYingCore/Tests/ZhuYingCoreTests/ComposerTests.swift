@@ -86,6 +86,44 @@ import Testing
         #expect(z.composer.candidates().first?.text == "up ")
     }
 
+    @Test func literalCandidates() {
+        let engine = Fixture.engine()
+        let t = Typist(engine: engine).type("2. ")
+        #expect(t.display == "都")
+        // 第一頁最後兩格：原樣按鍵與注音
+        let list = t.composer.candidates()
+        #expect(list[7].text == "2. ")
+        #expect(list[8].text == "ㄉㄡ")
+        t.composer.select(list[7])
+        #expect(t.enter() == "2. ")
+        // 選過一次，下次同樣的按鍵就是原樣
+        #expect(Typist(engine: engine).type("2. ").display == "2. ")
+
+        let b = Typist().type("2. ")
+        b.composer.select(b.composer.candidates()[8])
+        #expect(b.enter() == "ㄉㄡ")
+        // 詞也能選回注音
+        let p = Typist().type(Fixture.dachen("ㄋㄧˇ ㄏㄠˇ"))
+        #expect(p.composer.candidates().contains { $0.text == "ㄋㄧˇㄏㄠˇ" })
+    }
+
+    @Test func settings() {
+        // 關掉推薦就沒有補完，Tab 也不會改動組字區
+        let t = Typist().type("inte")
+        #expect(t.composer.suggestion != nil)
+        t.composer.suggestsCompletions = false
+        #expect(t.composer.suggestion == nil)
+        t.composer.acceptSuggestion()
+        #expect(t.display == "inte")
+        // 清除學習記錄後回到預設判斷
+        let engine = Fixture.engine()
+        let a = Typist(engine: engine).type("2. ")
+        a.composer.select(a.composer.candidates()[7])
+        #expect(Typist(engine: engine).type("2. ").display == "2. ")
+        engine.memory.clear()
+        #expect(Typist(engine: engine).type("2. ").display == "都")
+    }
+
     @Test func cursorAdvancesAfterSelection() {
         let t = Typist().type(Fixture.dachen("ㄋㄧˇ ㄏㄠˇ ㄇㄚ˙"))
         t.composer.moveToStart()
