@@ -14,18 +14,28 @@ A macOS input method that mixes Zhuyin (Bopomofo, Dachen layout) and English wit
 
 如果打開安裝檔時 macOS 說無法驗證開發者：到「系統設定 → 隱私權與安全性」，在下方按「強制打開」。
 
+### Windows（測試中）
+
+目前要從原始碼安裝，需要 [Rust](https://rustup.rs)。在專案資料夾執行：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
+```
+
+腳本會建置、裝到 `C:\Program Files\ZhuYing`（會跳出系統管理員權限確認），並把「注英」加進「中文（台灣）」的鍵盤清單；之後按 Win＋空白鍵切換。工作列上的「中／英」按鈕左鍵切換英數模式、右鍵開輸入法選單。要支援 32 位元的程式，先執行 `rustup target add i686-pc-windows-msvc` 再安裝。移除用 `scripts\uninstall-windows.ps1`。
+
 ## 用法
 
 | 按鍵 | 作用 |
 |---|---|
 | 一般打字 | 自動判斷中文或英文，組字區即時顯示結果 |
 | Shift＋字母 | 大寫英文，整個字固定為英文（`Hello`、`iPhone`） |
-| Shift＋`,` `.` `/` `;` | 前文是中文時輸出 ，。？：，否則為半形 |
+| Shift＋`,` `.` `/` `;` | 前文是中文時輸出 ，。？：，否則為半形；按 ↓ 可改選半形／全形或相近符號（如 。 → `>` 》 〉） |
 | `` ` `` 再按符號鍵 | 一律輸出全形符號：`,` ， `.` 。 `;` ； `'` 、 `[` 「 `]` 」，以及 Shift 的 ？：！（）～ |
-| 短按 Shift | 切換英數模式（按鍵全部原樣輸出），再按一次回到自動判斷 |
+| 短按 Shift | 切換英數模式（按鍵全部原樣輸出），再按一次回到自動判斷；焦點不在輸入文字的地方時不切換 |
 | 空白 | 注音一聲，或結束英文字；明確是英文時直接送出 |
 | Enter | 送出組字區 |
-| ↓ | 開候選窗（第一個是另一種語言的解讀，如「因」↔ up；第 8、9 個是原樣按鍵與注音，如 `2. `、ㄉㄡ），1–9 選字，↑↓ 移動、←→ 翻頁、Enter 確認、Esc 關閉；選完游標自動移到下一個字，選過的按鍵下次直接照選過的輸出 |
+| ↓ | 開候選窗（第一個是另一種語言的解讀，如「因」↔ up；第 8、9 個是原樣按鍵與注音，如 `2. `、ㄉㄡ），1–9 選字，↑↓ 移動、←→ 翻頁、Enter 確認、Esc 關閉；選完游標自動移到下一個字，選過的按鍵下次直接照選過的輸出；符號可換半形／全形與相近符號，數字可換全形或中文數字（`2026` → ２０２６、二〇二六） |
 | 數字鍵盤 | 一律輸出數字與符號 |
 | Tab | 接受游標下方氣泡推薦的詞（`inte` → international、人工 → 人工智慧） |
 | ←→ / Backspace / Esc | 移動游標／刪除／清空組字區 |
@@ -74,7 +84,7 @@ rm -rf ~/Library/Input\ Methods/ZhuYing.app ~/Library/Application\ Support/ZhuYi
   - `composer.rs`：組字區狀態、游標、候選字、補完推薦、送出時機。
   - `memory.rs`：選字與中英判斷的學習記錄。
   - `session.rs`：把按鍵換成外殼要做的事。
-- `ffi/`：核心的 C 介面。`mac/`：InputMethodKit 外殼、候選窗、推薦氣泡與模式提示。`windows/`：Windows 外殼（尚未實作）。
+- `ffi/`：核心的 C 介面。`mac/`：InputMethodKit 外殼、候選窗、推薦氣泡與模式提示。`windows/`：TSF 外殼。
 - `data/`：文字詞庫（中文詞頻、英文字頻），建置時編譯成 `zhuying.dat`。
 - 測試：`cargo test --release -p zhuying-core -p zhuying-ffi`（含 5000 個英文字、3000 個中文詞的判斷正確率回歸測試）。
 - 重新產生詞庫：`./scripts/build-data.sh`
