@@ -4,8 +4,6 @@ options:
     macOS: "14.0"
   createIntermediateGroups: true
 packages:
-  ZhuYingCore:
-    path: Packages/ZhuYingCore
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
     exactVersion: 2.11.0
@@ -14,17 +12,24 @@ targets:
     type: application
     platform: macOS
     sources:
-      - ZhuYing
+      - mac
     dependencies:
-      - package: ZhuYingCore
       - package: Sparkle
+    preBuildScripts:
+      - name: 建置判斷核心與詞庫
+        script: '"$SRCROOT/scripts/build-core.sh" "$DERIVED_FILE_DIR" "$BUILT_PRODUCTS_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"'
+        basedOnDependencyAnalysis: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.legsoft.inputmethod.ZhuYing
         PRODUCT_NAME: ZhuYing
-        INFOPLIST_FILE: ZhuYing/Info.plist
+        INFOPLIST_FILE: mac/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         SWIFT_VERSION: "5.0"
+        SWIFT_OBJC_BRIDGING_HEADER: mac/Bridge.h
+        HEADER_SEARCH_PATHS: $(SRCROOT)/ffi/include
+        OTHER_LDFLAGS: $(DERIVED_FILE_DIR)/libzhuying.a
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
         MARKETING_VERSION: "0.1"
         CURRENT_PROJECT_VERSION: "1"
         CODE_SIGN_STYLE: Manual

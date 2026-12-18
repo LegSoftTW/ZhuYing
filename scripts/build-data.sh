@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Regenerates Packages/ZhuYingCore/Sources/ZhuYingCore/Resources/{lexicon,english}.txt
+# Regenerates data/{lexicon,english}.txt
 set -euo pipefail
 
 MCBOPOMOFO_COMMIT=77dd797f7b33fcc4ec5e2c0b007f1d200f5d51ba
@@ -14,4 +14,4 @@ git -C "$WORK/mcb" checkout -q FETCH_HEAD
 python3 -m venv "$WORK/venv"
 "$WORK/venv/bin/pip" install -q wordfreq
 "$WORK/venv/bin/python" -I "$ROOT/scripts/build-data.py" \
-  "$WORK/mcb/Source/Data" "$ROOT/Packages/ZhuYingCore/Sources/ZhuYingCore/Resources"
+  "$WORK/mcb/Source/Data" "$ROOT/data"

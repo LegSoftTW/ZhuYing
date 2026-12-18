@@ -12,6 +12,7 @@ Usage: build-data.py <McBopomofo/Source/Data> <output dir>
 import math
 import re
 import sys
+import unicodedata
 from pathlib import Path
 
 UNK_LOG_FREQ = -99.0
@@ -75,10 +76,17 @@ def build_chinese(data, out):
             entries.append((reading, phrase, s))
 
     entries.sort(key=lambda e: (e[0], -e[2]))
+    seen, count = set(), 0
     with open(out / "lexicon.txt", "w", encoding="utf-8") as f:
         for reading, phrase, s in entries:
+            # Compatibility ideographs (e.g. U+FA0C) duplicate an ordinary character with the same reading.
+            key = (reading, unicodedata.normalize("NFC", phrase))
+            if key in seen:
+                continue
+            seen.add(key)
             f.write(f"{reading} {phrase} {s:.4f}\n")
-    print(f"lexicon: {len(entries)} entries")
+            count += 1
+    print(f"lexicon: {count} entries")
 
 
 ENGLISH_HEADER = """\

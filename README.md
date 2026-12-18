@@ -57,7 +57,7 @@ rm -rf ~/Library/Input\ Methods/ZhuYing.app ~/Library/Application\ Support/ZhuYi
 
 ## 從原始碼建置
 
-需要 Xcode 16 以上與 [XcodeGen](https://github.com/yonaskolb/XcodeGen)（`brew install xcodegen`）。
+需要 Xcode 16 以上、[XcodeGen](https://github.com/yonaskolb/XcodeGen) 與 [rustup](https://rustup.rs)（`brew install xcodegen rustup`）。
 
 ```bash
 ./scripts/install.sh
@@ -69,11 +69,14 @@ rm -rf ~/Library/Input\ Methods/ZhuYing.app ~/Library/Application\ Support/ZhuYi
 
 ## 架構
 
-- `Packages/ZhuYingCore`：判斷引擎（純 Swift，可單元測試）
-  - `Engine`：把按鍵串當成格子圖（中文詞、英文字、數字、標點都是邊），用 Viterbi 找最佳切法。中文詞頻與英文字頻都換成 log10 機率，可以直接比較；中英切換有懲罰，所以會傾向延續前文的語言。
-  - `Composer`：組字區狀態、游標、候選字、補完推薦、送出時機。
-- `ZhuYing/`：InputMethodKit 外殼、候選窗、推薦氣泡與模式提示。
-- 測試：`cd Packages/ZhuYingCore && swift test`（含 5000 個英文字、3000 個中文詞的判斷正確率回歸測試）。
+- `core/`：判斷核心（Rust，Mac 與 Windows 共用）
+  - `engine.rs`：把按鍵串當成格子圖（中文詞、英文字、數字、標點都是邊），用 Viterbi 找最佳切法。中文詞頻與英文字頻都換成 log10 機率，可以直接比較；中英切換有懲罰，所以會傾向延續前文的語言。
+  - `composer.rs`：組字區狀態、游標、候選字、補完推薦、送出時機。
+  - `memory.rs`：選字與中英判斷的學習記錄。
+  - `session.rs`：把按鍵換成外殼要做的事。
+- `ffi/`：核心的 C 介面。`mac/`：InputMethodKit 外殼、候選窗、推薦氣泡與模式提示。`windows/`：Windows 外殼（尚未實作）。
+- `data/`：文字詞庫（中文詞頻、英文字頻），建置時編譯成 `zhuying.dat`。
+- 測試：`cargo test --release -p zhuying-core -p zhuying-ffi`（含 5000 個英文字、3000 個中文詞的判斷正確率回歸測試）。
 - 重新產生詞庫：`./scripts/build-data.sh`
 
 參與開發請看 [CONTRIBUTING.md](CONTRIBUTING.md)。

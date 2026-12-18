@@ -26,8 +26,7 @@ jobs:
         with:
           xcode-version: latest-stable
       - name: 單元測試
-        run: swift test
-        working-directory: Packages/ZhuYingCore
+        run: cargo test --release -p zhuying-core -p zhuying-ffi
       - name: 匯入簽章憑證
         env:
           CERTIFICATES_P12: ${{ secrets.MACOS_CERTIFICATES_P12 }}
