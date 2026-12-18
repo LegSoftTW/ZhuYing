@@ -1,15 +1,17 @@
 import Carbon
 import Cocoa
 import InputMethodKit
-import ZhuYingCore
 
-enum Shared {
-    static let engine: Engine = {
-        do {
-            return try Engine.load(memoryURL: UserMemory.defaultURL)
-        } catch {
-            fatalError("無法載入詞庫：\(error)")
+enum Core {
+    /// 判斷核心：詞庫檔直接對映進來，第一次用到時開啟。
+    static let engine: OpaquePointer = {
+        let memory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("ZhuYing/user.json")
+        guard let data = Bundle.main.url(forResource: "zhuying", withExtension: "dat"),
+              let engine = zy_engine_open(data.path, memory.path) else {
+            fatalError("無法載入詞庫")
         }
+        return engine
     }()
 }
 
@@ -39,5 +41,4 @@ guard let server = IMKServer(name: name, bundleIdentifier: Bundle.main.bundleIde
 }
 _ = server
 Updater.shared.start()
-DispatchQueue.global(qos: .userInitiated).async { _ = Shared.engine }
 NSApplication.shared.run()

@@ -1,18 +1,11 @@
 import Cocoa
 
-/// 候選字視窗：直式清單、1–9 編號，深淺色跟隨系統。
+/// 候選字視窗：直式清單、1–9 編號，深淺色跟隨系統。選到哪一個、翻到哪一頁由判斷核心決定。
 final class CandidatePanel {
     static let shared = CandidatePanel()
-    static let pageSize = 9
 
     private let panel: NSPanel
     private let listView = CandidateListView()
-
-    private(set) var items: [String] = []
-    private(set) var selected = 0
-
-    var isVisible: Bool { panel.isVisible }
-    private var pageStart: Int { selected / Self.pageSize * Self.pageSize }
 
     private init() {
         panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -32,44 +25,9 @@ final class CandidatePanel {
         panel.contentView = background
     }
 
-    func show(_ items: [String], below caret: NSRect) {
-        self.items = items
-        selected = 0
-        refresh()
-        place(below: caret)
-        panel.orderFront(nil)
-    }
-
-    func hide() {
-        panel.orderOut(nil)
-        items = []
-    }
-
-    func move(_ delta: Int) {
-        guard !items.isEmpty else { return }
-        selected = min(max(selected + delta, 0), items.count - 1)
-        refresh()
-    }
-
-    func page(_ delta: Int) {
-        guard !items.isEmpty else { return }
-        let start = pageStart + delta * Self.pageSize
-        guard start >= 0, start < items.count else { return }
-        selected = start
-        refresh()
-    }
-
-    /// 第 n 個（1 起算）在目前這頁的索引。
-    func index(forNumber n: Int) -> Int? {
-        let i = pageStart + n - 1
-        return n >= 1 && n <= Self.pageSize && i < items.count ? i : nil
-    }
-
-    private func refresh() {
-        let page = Array(items[pageStart..<min(pageStart + Self.pageSize, items.count)])
-        let pageCount = (items.count + Self.pageSize - 1) / Self.pageSize
-        listView.configure(items: page, selected: selected - pageStart,
-                           pageLabel: pageCount > 1 ? "\(pageStart / Self.pageSize + 1)/\(pageCount)" : nil)
+    /// 顯示這一頁；已經開著就留在原位，只換內容。
+    func show(_ items: [String], selected: Int, pageLabel: String?, below caret: NSRect) {
+        listView.configure(items: items, selected: selected, pageLabel: pageLabel)
         let size = listView.fittingSize
         let origin = panel.frame.origin
         let top = panel.frame.maxY
@@ -77,7 +35,14 @@ final class CandidatePanel {
         listView.frame = NSRect(origin: .zero, size: size)
         if panel.isVisible {
             panel.setFrameOrigin(NSPoint(x: origin.x, y: top - size.height))
+        } else {
+            place(below: caret)
+            panel.orderFront(nil)
         }
+    }
+
+    func hide() {
+        panel.orderOut(nil)
     }
 
     private func place(below caret: NSRect) {

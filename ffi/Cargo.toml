@@ -1,0 +1,12 @@
+[package]
+name = "zhuying-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "zhuying"
+crate-type = ["staticlib"]
+
+[dependencies]
+zhuying-core = { path = "../core" }

@@ -1,0 +1,441 @@
+use std::sync::Arc;
+
+use crate::composer::Composer;
+use crate::engine::{backtick_symbol, full_width, Engine};
+use crate::model::{Candidate, Key, Language};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyCode {
+    /// 會輸出字元的鍵，值是實際打出的字元（已套用 Shift）。
+    Char(char),
+    Enter,
+    Tab,
+    Backspace,
+    Delete,
+    Escape,
+    Left,
+    Right,
+    Up,
+    Down,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    Other,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct KeyEvent {
+    pub code: KeyCode,
+    pub shift: bool,
+    /// 按著 Control、Option／Alt、Command／Win 其中之一。
+    pub modifier: bool,
+    pub caps_lock: bool,
+    /// 數字鍵盤上會輸出字元的鍵。
+    pub keypad: bool,
+}
+
+impl KeyEvent {
+    pub fn new(code: KeyCode) -> KeyEvent {
+        KeyEvent { code, shift: false, modifier: false, caps_lock: false, keypad: false }
+    }
+}
+
+/// 使用者在輸入法選單裡調整的習慣。
+#[derive(Clone, Copy)]
+pub struct Options {
+    /// 組字時顯示推薦詞，按 Tab 補完。
+    pub suggestions: bool,
+    /// 短按 Shift 切換英數模式。
+    pub shift_toggles_english: bool,
+}
+
+pub struct Marked {
+    pub text: String,
+    /// 游標位置（UTF-16 offset）。
+    pub cursor: usize,
+}
+
+/// 候選窗目前這一頁。
+pub struct CandidateView {
+    pub items: Vec<String>,
+    /// 選取的項目在這一頁的索引。
+    pub selected: usize,
+    pub page: usize,
+    pub pages: usize,
+}
+
+/// 處理一次事件後外殼要做的事，依欄位順序套用。
+#[derive(Default)]
+pub struct Update {
+    /// 按鍵已處理，不要再交給 app。
+    pub handled: bool,
+    /// 要送進文件的文字（取代目前的組字區）。
+    pub commit: String,
+    /// 組字區的新內容；None 表示不用動，空字串表示清掉。
+    pub marked: Option<Marked>,
+    /// 候選窗；None 表示關掉。
+    pub candidates: Option<CandidateView>,
+    /// 游標旁推薦氣泡的文字；None 表示不顯示。
+    pub suggestion: Option<String>,
+    /// 剛切換模式，在游標旁短暫顯示。
+    pub badge: Option<&'static str>,
+}
+
+const PAGE_SIZE: usize = 9;
+const SHIFT_TAP_LIMIT: f64 = 0.4;
+const RECENT_CHARS: usize = 64;
+
+enum CandidateAction {
+    Hide,
+    Move(isize),
+    Page(isize),
+    Select(usize),
+}
+
+enum Edit {
+    Commit,
+    Clear,
+    Backspace,
+    Left,
+    Right,
+    Home,
+    End,
+    Accept,
+    ShowCandidates,
+    Ignore,
+}
+
+enum Action {
+    /// 不處理，按鍵交還給 app。
+    Pass,
+    /// 先送出組字區，按鍵再交還給 app。
+    CommitAndPass,
+    Candidate(CandidateAction),
+    Edit(Edit),
+    /// 接受外掛預測的續寫。
+    AcceptPrediction,
+    /// 不經組字區直接輸出。
+    Direct(String),
+    Insert(Key),
+}
+
+/// 一個輸入對象（一個 app 的文字欄位）的按鍵流程。
+pub struct Session {
+    engine: Arc<Engine>,
+    composer: Composer,
+    candidates: Vec<Candidate>,
+    selected: usize,
+    options: Options,
+    /// 最近送出的文字，給續寫預測當前文。
+    recent: String,
+    prediction: Option<String>,
+}
+
+impl Session {
+    pub fn new(engine: Arc<Engine>) -> Session {
+        Session {
+            composer: Composer::new(engine.clone()),
+            engine,
+            candidates: vec![],
+            selected: 0,
+            options: Options { suggestions: true, shift_toggles_english: true },
+            recent: String::new(),
+            prediction: None,
+        }
+    }
+
+    pub fn composer(&self) -> &Composer {
+        &self.composer
+    }
+
+    pub fn set_options(&mut self, options: Options) {
+        self.options = options;
+        self.composer.suggests_completions = options.suggestions;
+    }
+
+    /// 輸入對象取得焦點：游標可能已經在別處，前文不再可靠。
+    pub fn activate(&mut self) {
+        self.engine.memory().refresh();
+        self.recent.clear();
+        self.prediction = None;
+    }
+
+    /// 這個按鍵會不會被輸入法吃掉（不改變任何狀態）。
+    pub fn test_key(&self, event: &KeyEvent) -> bool {
+        !matches!(self.decide(event), Action::Pass | Action::CommitAndPass)
+    }
+
+    pub fn handle_key(&mut self, event: &KeyEvent) -> Update {
+        self.engine.shared().shift_down_at = None;
+        let action = self.decide(event);
+        if !matches!(action, Action::Candidate(_)) {
+            self.candidates.clear();
+        }
+        let mut update = Update { handled: true, ..Update::default() };
+        match action {
+            Action::Pass | Action::CommitAndPass => {
+                update.handled = false;
+                update.commit = self.composer.commit_all();
+                self.remember(&update.commit);
+                // 交還給 app 的按鍵只認得出單純的字元，其他的都可能移動游標
+                match event.code {
+                    KeyCode::Char(c) if !event.modifier && !self.english_only() => self.remember(&c.to_string()),
+                    _ => self.recent.clear(),
+                }
+                return self.finish(update, false);
+            }
+            Action::Candidate(action) => {
+                let count = self.candidates.len() as isize;
+                let page_start = (self.selected / PAGE_SIZE * PAGE_SIZE) as isize;
+                match action {
+                    CandidateAction::Hide => self.candidates.clear(),
+                    CandidateAction::Move(delta) => self.selected = (self.selected as isize + delta).clamp(0, count - 1) as usize,
+                    CandidateAction::Page(delta) => {
+                        let start = page_start + delta * PAGE_SIZE as isize;
+                        if (0..count).contains(&start) {
+                            self.selected = start as usize;
+                        }
+                    }
+                    CandidateAction::Select(index) => {
+                        let candidate = self.candidates[index].clone();
+                        self.candidates.clear();
+                        self.composer.select(&candidate);
+                        return self.finish(update, true);
+                    }
+                }
+                return self.finish(update, false);
+            }
+            Action::Edit(edit) => match edit {
+                Edit::Commit => {
+                    update.commit = self.composer.commit_all();
+                    self.remember(&update.commit);
+                    return self.finish(update, false);
+                }
+                Edit::Clear => self.composer.clear(),
+                Edit::Backspace => self.composer.backspace(),
+                Edit::Left => self.composer.move_left(),
+                Edit::Right => self.composer.move_right(),
+                Edit::Home => self.composer.move_to_start(),
+                Edit::End => self.composer.move_to_end(),
+                Edit::Accept => {
+                    if self.composer.suggestion().is_none() && self.prediction.is_some() {
+                        return self.accept_prediction(update);
+                    }
+                    self.composer.accept_suggestion();
+                    update.commit = self.composer.commit_overflow();
+                }
+                Edit::ShowCandidates => {
+                    self.candidates = self.composer.candidates();
+                    self.selected = 0;
+                    return self.finish(update, false);
+                }
+                Edit::Ignore => {}
+            },
+            Action::AcceptPrediction => return self.accept_prediction(update),
+            Action::Direct(text) => {
+                update.commit = text;
+                self.remember(&update.commit);
+                return self.finish(update, false);
+            }
+            Action::Insert(key) => {
+                self.composer.insert(key);
+                if self.composer.is_single_symbol() || (key.ch == ' ' && self.composer.should_commit_after_space()) {
+                    update.commit = self.composer.commit_all();
+                    self.remember(&update.commit);
+                    return self.finish(update, false);
+                }
+                update.commit = self.composer.commit_overflow();
+            }
+        }
+        self.remember(&update.commit);
+        self.finish(update, true)
+    }
+
+    /// 單獨按下 Shift（沒有同時按著其他修飾鍵）。
+    pub fn shift_down(&mut self, time: f64) {
+        self.engine.shared().shift_down_at = Some(time);
+    }
+
+    /// 放開 Shift。中間沒按其他鍵、也夠快，就切換英數模式；沒切換時回傳 None。
+    pub fn shift_up(&mut self, time: f64) -> Option<Update> {
+        let down = self.engine.shared().shift_down_at.take();
+        if !self.options.shift_toggles_english || !down.is_some_and(|down| time - down < SHIFT_TAP_LIMIT) {
+            return None;
+        }
+        let mut update = self.commit();
+        let english = {
+            let mut shared = self.engine.shared();
+            shared.english_only = !shared.english_only;
+            shared.english_only
+        };
+        self.recent.clear();
+        update.badge = Some(if english { "A" } else { "注" });
+        Some(update)
+    }
+
+    /// 送出整個組字區（失去焦點、切換輸入法時）。
+    pub fn commit(&mut self) -> Update {
+        self.candidates.clear();
+        let update = Update { commit: self.composer.commit_all(), ..Update::default() };
+        self.remember(&update.commit);
+        self.finish(update, false)
+    }
+
+    fn english_only(&self) -> bool {
+        self.engine.shared().english_only
+    }
+
+    fn decide(&self, event: &KeyEvent) -> Action {
+        if self.english_only() {
+            return Action::Pass;
+        }
+        // 數字鍵盤一律輸出原字元，也不拿來選候選字
+        if event.keypad {
+            return Action::CommitAndPass;
+        }
+        if !self.candidates.is_empty() {
+            if let Some(action) = self.candidate_action(event.code) {
+                return Action::Candidate(action);
+            }
+        }
+        if event.modifier || event.caps_lock {
+            return Action::CommitAndPass;
+        }
+        if !self.composer.is_empty() {
+            if let Some(edit) = edit_for(event.code) {
+                return Action::Edit(edit);
+            }
+        } else if event.code == KeyCode::Tab && self.prediction.is_some() {
+            return Action::AcceptPrediction;
+        }
+        let c = match event.code {
+            KeyCode::Char(c) if (' '..='~').contains(&c) => c,
+            _ => return Action::CommitAndPass,
+        };
+        let key = Key { ch: c, shifted: event.shift && c != ' ' };
+        let composable = key.shifted || c == ' ' || c.is_ascii_lowercase() || c.is_ascii_digit() || ",./;-'`".contains(c);
+        if !composable && !(self.composer.awaits_symbol() && backtick_symbol(c).is_some()) {
+            return Action::CommitAndPass;
+        }
+        if self.composer.is_empty() {
+            if c == ' ' {
+                return Action::Pass;
+            }
+            if event.shift && !c.is_ascii_alphabetic() {
+                let full = full_width(c).filter(|_| self.composer.context == Some(Language::Zh));
+                return Action::Direct(full.unwrap_or(c).to_string());
+            }
+        }
+        Action::Insert(key)
+    }
+
+    /// 候選窗開著時的按鍵；不處理的鍵回傳 None，關掉候選窗後照常處理。
+    fn candidate_action(&self, code: KeyCode) -> Option<CandidateAction> {
+        Some(match code {
+            KeyCode::Escape => CandidateAction::Hide,
+            KeyCode::Up => CandidateAction::Move(-1),
+            KeyCode::Down => CandidateAction::Move(1),
+            KeyCode::Left | KeyCode::PageUp => CandidateAction::Page(-1),
+            KeyCode::Right | KeyCode::PageDown => CandidateAction::Page(1),
+            KeyCode::Enter | KeyCode::Char(' ') => CandidateAction::Select(self.selected),
+            KeyCode::Char(c) => {
+                // 1–9 選這一頁的第幾個
+                let number = c.to_digit(10).filter(|n| (1..=PAGE_SIZE as u32).contains(n))? as usize;
+                let index = self.selected / PAGE_SIZE * PAGE_SIZE + number - 1;
+                CandidateAction::Select((index < self.candidates.len()).then_some(index)?)
+            }
+            _ => return None,
+        })
+    }
+
+    fn accept_prediction(&mut self, mut update: Update) -> Update {
+        let prediction = self.prediction.take().unwrap_or_default();
+        update.commit = self.composer.commit_all() + &prediction;
+        self.remember(&update.commit);
+        self.finish(update, false)
+    }
+
+    fn remember(&mut self, committed: &str) {
+        if committed.is_empty() {
+            return;
+        }
+        self.recent.push_str(committed);
+        let extra = self.recent.chars().count().saturating_sub(RECENT_CHARS);
+        if let Some((cut, _)) = self.recent.char_indices().nth(extra) {
+            self.recent.drain(..cut);
+        }
+    }
+
+    /// 外掛預測的續寫：內建的詞庫補完沒有推薦時才問。
+    fn predict(&self) -> Option<String> {
+        if !self.options.suggestions || self.english_only() {
+            return None;
+        }
+        let predictor = self.engine.predictor()?;
+        let (text, cursor) = self.composer.display();
+        let before = format!("{}{}", self.recent, text);
+        if before.is_empty() || cursor != text.encode_utf16().count() {
+            return None;
+        }
+        predictor.predict(&before).filter(|p| !p.is_empty())
+    }
+
+    fn finish(&mut self, mut update: Update, marked: bool) -> Update {
+        if marked {
+            let (text, cursor) = self.composer.display();
+            update.marked = Some(Marked { text, cursor });
+        }
+        self.prediction = None;
+        if self.candidates.is_empty() {
+            update.suggestion = self.composer.suggestion().map(|s| s.completed().to_string());
+            if update.suggestion.is_none() {
+                self.prediction = self.predict();
+                update.suggestion = self.prediction.clone();
+            }
+        } else {
+            let start = self.selected / PAGE_SIZE * PAGE_SIZE;
+            let end = (start + PAGE_SIZE).min(self.candidates.len());
+            update.candidates = Some(CandidateView {
+                items: self.candidates[start..end].iter().map(|c| c.text.clone()).collect(),
+                selected: self.selected - start,
+                page: start / PAGE_SIZE,
+                pages: self.candidates.len().div_ceil(PAGE_SIZE),
+            });
+        }
+        update
+    }
+}
+
+/// 組字區有內容時的編輯鍵。
+fn edit_for(code: KeyCode) -> Option<Edit> {
+    Some(match code {
+        KeyCode::Enter => Edit::Commit,
+        KeyCode::Escape => Edit::Clear,
+        KeyCode::Backspace => Edit::Backspace,
+        KeyCode::Left => Edit::Left,
+        KeyCode::Right => Edit::Right,
+        KeyCode::Home => Edit::Home,
+        KeyCode::End => Edit::End,
+        KeyCode::Tab => Edit::Accept,
+        KeyCode::Down => Edit::ShowCandidates,
+        KeyCode::Up | KeyCode::Delete | KeyCode::PageUp | KeyCode::PageDown => Edit::Ignore,
+        _ => return None,
+    })
+}
+
+impl Engine {
+    /// 英數模式：按鍵全部原樣輸出。
+    pub fn english_only(&self) -> bool {
+        self.shared().english_only
+    }
+
+    pub fn set_english_only(&self, english: bool) {
+        self.shared().english_only = english;
+    }
+
+    /// 按了滑鼠或其他修飾鍵：這次按 Shift 不算單獨短按。
+    pub fn cancel_shift(&self) {
+        self.shared().shift_down_at = None;
+    }
+}
