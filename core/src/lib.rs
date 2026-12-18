@@ -13,6 +13,7 @@ mod model;
 mod predict;
 mod session;
 mod syllable;
+mod symbols;
 
 pub use composer::{Composer, MAX_KEYS};
 pub use data::{Data, Entries, Entry};

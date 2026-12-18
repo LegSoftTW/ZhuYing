@@ -439,6 +439,10 @@ impl Engine {
 
     /// `syllable_starts`：游標前連續中文音節的起點（由前到後），用來列出以游標結尾的各種長度詞。
     pub(crate) fn candidates(&self, analysis: &Analysis, segment: &Segment, syllable_starts: &[usize]) -> Vec<Candidate> {
+        // 單一符號鍵：列出全形、半形與相近的符號
+        if let Some(symbols) = self.symbol_candidates(analysis, segment) {
+            return symbols;
+        }
         let mut list: Vec<Candidate> = vec![];
         let range = segment.range.clone();
         let keys = &analysis.keys;
@@ -451,13 +455,13 @@ impl Engine {
             if let Some((segments, _)) = self.best_path(&sub, None, Filter::NonChinese) {
                 let text = segments.iter().map(|s| s.text.as_str()).collect();
                 let is_word = segments.len() == 1 && segments[0].kind == Kind::Word;
-                alternative = Some((Candidate { text, range: range.clone(), language: Language::En, reading: None }, is_word));
+                alternative = Some((Candidate { text, range: range.clone(), language: Language::En, reading: None, is_symbol: false }, is_word));
             }
         } else if let Some((segments, _)) = self.best_path(&sub, None, Filter::ChineseOnly) {
             if !segments.iter().any(Segment::is_pending) {
                 let text = segments.iter().map(|s| s.text.as_str()).collect();
                 let reading = if segments.len() == 1 { segments[0].reading.clone() } else { None };
-                alternative = Some((Candidate { text, range: range.clone(), language: Language::Zh, reading }, true));
+                alternative = Some((Candidate { text, range: range.clone(), language: Language::Zh, reading, is_symbol: false }, true));
             }
         }
         if let Some((alt, true)) = &alternative {
@@ -478,11 +482,11 @@ impl Engine {
                 let reading = syllable::join(readings);
                 let limit = if readings.len() == 1 { 60 } else { 10 };
                 for entry in self.data.lookup(readings).take(limit).filter(|e| e.score > -50.0) {
-                    list.push(Candidate { text: entry.text, range: *start..range.end, language: Language::Zh, reading: Some(reading.clone()) });
+                    list.push(Candidate { text: entry.text, range: *start..range.end, language: Language::Zh, reading: Some(reading.clone()), is_symbol: false });
                 }
             }
             // 原樣按鍵與注音
-            let mut literals = vec![Candidate { text: raw_text(&keys[range.clone()]), range: range.clone(), language: Language::En, reading: None }];
+            let mut literals = vec![Candidate { text: raw_text(&keys[range.clone()]), range: range.clone(), language: Language::En, reading: None, is_symbol: false }];
             let mut symbols = String::new();
             let mut p = range.start;
             while p < range.end {
@@ -491,12 +495,15 @@ impl Engine {
                 p = end;
             }
             if !symbols.is_empty() {
-                literals.push(Candidate { text: symbols, range: range.clone(), language: Language::Zh, reading: None });
+                literals.push(Candidate { text: symbols, range: range.clone(), language: Language::Zh, reading: None, is_symbol: false });
             }
             let at = list.len().min(TUNING.literal_slot);
             list.splice(at..at, literals);
         } else if !chinese {
-            list.push(Candidate { text: segment.text.clone(), range: range.clone(), language: Language::En, reading: None });
+            list.push(Candidate { text: segment.text.clone(), range: range.clone(), language: Language::En, reading: None, is_symbol: false });
+            if segment.kind == Kind::Number {
+                list.extend(self.number_variants(segment));
+            }
         }
 
         if let Some((alt, false)) = alternative {

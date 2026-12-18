@@ -192,8 +192,46 @@ fn backtick_full_width_symbols() {
     // 後面不是符號鍵時，` 照原樣輸出
     assert_eq!(typed("`ls ").enter(), "`ls ");
     let mut t = typed("`,");
-    assert!(t.composer.is_single_symbol());
+    assert!(t.composer.is_symbol_only());
     assert_eq!(t.enter(), "，");
+}
+
+#[test]
+fn symbol_candidates() {
+    // Shift＋. 可以換成半形或相近的符號
+    let shared = engine();
+    let mut t = Typist::with(Some(Language::Zh), shared.clone()).typed(">");
+    assert_eq!(t.display(), "。");
+    assert!(t.composer.is_symbol_only());
+    let list = candidate_texts(&t);
+    assert_eq!(list[0], "。");
+    assert!(list.contains(&"》".to_string()));
+    t.pick(">");
+    assert_eq!(t.enter(), ">");
+    // 選符號不影響前文判斷，也不會被記成英文
+    assert_eq!(t.composer.context, Some(Language::Zh));
+    assert_eq!(Typist::with(Some(Language::Zh), shared).typed(">").display(), "。");
+
+    // 英文前文是半形，第二個是全形
+    assert_eq!(candidate_texts(&Typist::context(Language::En).typed(">"))[..2], [">", "。"]);
+
+    // 組字區中間的符號、` 打出的全形符號、不帶 Shift 的標點也一樣
+    assert!(candidate_texts(&typed("su3cl3<")).contains(&"<".to_string()));
+    let backtick = candidate_texts(&typed("`."));
+    assert_eq!(backtick[0], "。");
+    assert!(backtick.contains(&".".to_string()));
+    assert!(candidate_texts(&typed("hello.")).contains(&"…".to_string()));
+    let mut comma = typed("hello,");
+    comma.pick("，");
+    assert_eq!(comma.enter(), "hello，");
+}
+
+#[test]
+fn number_candidates() {
+    let list = candidate_texts(&typed("2026"));
+    for text in ["2026", "２０２６", "二〇二六"] {
+        assert!(list.contains(&text.to_string()), "{list:?}");
+    }
 }
 
 #[test]

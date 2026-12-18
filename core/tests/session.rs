@@ -75,22 +75,50 @@ fn editing_keys() {
 #[test]
 fn shifted_symbol_without_composition() {
     let mut s = session();
-    // 沒有前文時是半形
+    // 沒有前文時是半形，先標示著
     let update = s.handle_key(&event('?'));
-    assert!(update.handled && update.marked.is_none());
-    assert_eq!(update.commit, "?");
-    // 前文是中文時是全形
+    assert!(update.handled && update.commit.is_empty());
+    assert_eq!(marked(&update), Some("?"));
+    // 打下一個字就先送出符號
+    let (committed, update) = type_keys(&mut s, "su");
+    assert_eq!(committed, "?");
+    assert_eq!(marked(&update), Some("ㄋㄧ"));
+    press(&mut s, KeyCode::Escape);
+    // 前文是中文時是全形；Enter 送出符號後照樣交給 app（例如送出訊息）
     type_keys(&mut s, "su3");
     press(&mut s, KeyCode::Enter);
-    assert_eq!(s.handle_key(&event('?')).commit, "？");
+    assert_eq!(marked(&s.handle_key(&event('?'))), Some("？"));
+    let update = press(&mut s, KeyCode::Enter);
+    assert!(!update.handled);
+    assert_eq!(update.commit, "？");
 }
 
 #[test]
-fn backtick_symbol_commits_immediately() {
+fn symbol_candidate_window() {
+    let mut s = session();
+    type_keys(&mut s, "su3");
+    press(&mut s, KeyCode::Enter);
+    type_keys(&mut s, ">");
+    // ↓ 列出可以換的符號，選好就直接送出
+    let view = press(&mut s, KeyCode::Down).candidates.expect("要開候選窗");
+    assert_eq!(view.items[..2], ["。", ">"]);
+    let update = s.handle_key(&event('2'));
+    assert!(update.candidates.is_none() && s.composer().is_empty());
+    assert_eq!(update.commit, ">");
+    assert_eq!(marked(&update), None);
+}
+
+#[test]
+fn backtick_symbol_waits_for_next_key() {
     let mut s = session();
     let (committed, update) = type_keys(&mut s, "`,");
-    assert_eq!(committed, "，");
-    assert!(update.marked.is_none() && s.composer().is_empty());
+    assert!(committed.is_empty());
+    assert_eq!(marked(&update), Some("，"));
+    // 空白：送出符號，空白交給 app
+    let update = s.handle_key(&event(' '));
+    assert!(!update.handled);
+    assert_eq!(update.commit, "，");
+    assert!(s.composer().is_empty());
 }
 
 #[test]
