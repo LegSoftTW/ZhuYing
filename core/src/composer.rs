@@ -51,9 +51,9 @@ impl Composer {
         self.cursor > 0 && self.keys[self.cursor - 1] == Key::new('`')
     }
 
-    /// 組字區只有一個全形符號（不用等其他輸入，可以直接送出）。
-    pub fn is_single_symbol(&self) -> bool {
-        self.keys.len() == 1 && !self.keys[0].ch.is_ascii()
+    /// 組字區只有 Shift 或 ` 打出的符號：先標示著讓 ↓ 可以換成其他符號，按其他鍵就直接送出。
+    pub fn is_symbol_only(&self) -> bool {
+        !self.keys.is_empty() && self.keys.iter().all(|k| k.is_shifted_symbol())
     }
 
     // MARK: 編輯
@@ -231,7 +231,8 @@ impl Composer {
         self.pins.push(Segment {
             range: candidate.range.clone(),
             text: candidate.text.clone(),
-            language: Some(candidate.language),
+            // 符號沒有語言，不改變前文的中英判斷
+            language: (!candidate.is_symbol).then_some(candidate.language),
             kind: Kind::Pinned,
             reading: candidate.reading.clone(),
             score: TUNING.pin_score,
@@ -241,7 +242,7 @@ impl Composer {
             if let (Language::Zh, Some(reading)) = (candidate.language, &candidate.reading) {
                 memory.record_phrase(&candidate.text, reading);
             }
-            if current.is_some_and(|language| language != Some(candidate.language)) {
+            if !candidate.is_symbol && current.is_some_and(|language| language != Some(candidate.language)) {
                 memory.record_language(candidate.language, &raw_text(&self.keys[candidate.range.clone()]));
             }
         }

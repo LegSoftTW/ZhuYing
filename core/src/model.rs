@@ -98,6 +98,8 @@ pub struct Candidate {
     pub range: Range<usize>,
     pub language: Language,
     pub(crate) reading: Option<String>,
+    /// 符號或數字的另一種寫法：選了不影響中英判斷，也不記成學習記錄。
+    pub(crate) is_symbol: bool,
 }
 
 /// 組字區結尾的補完推薦。

@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use crate::composer::Composer;
-use crate::engine::{backtick_symbol, full_width, Engine};
-use crate::model::{Candidate, Key, Language};
+use crate::engine::{backtick_symbol, Engine};
+use crate::model::{Candidate, Key};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyCode {
@@ -115,8 +115,6 @@ enum Action {
     Edit(Edit),
     /// 接受外掛預測的續寫。
     AcceptPrediction,
-    /// 不經組字區直接輸出。
-    Direct(String),
     Insert(Key),
 }
 
@@ -201,6 +199,12 @@ impl Session {
                         let candidate = self.candidates[index].clone();
                         self.candidates.clear();
                         self.composer.select(&candidate);
+                        // 只有符號時，選好就直接送出
+                        if self.composer.is_symbol_only() {
+                            update.commit = self.composer.commit_all();
+                            self.remember(&update.commit);
+                            return self.finish(update, false);
+                        }
                         return self.finish(update, true);
                     }
                 }
@@ -233,19 +237,18 @@ impl Session {
                 Edit::Ignore => {}
             },
             Action::AcceptPrediction => return self.accept_prediction(update),
-            Action::Direct(text) => {
-                update.commit = text;
-                self.remember(&update.commit);
-                return self.finish(update, false);
-            }
             Action::Insert(key) => {
-                self.composer.insert(key);
-                if self.composer.is_single_symbol() || (key.ch == ' ' && self.composer.should_commit_after_space()) {
+                // 組字區只有符號時，打下一個字就先送出符號
+                if self.composer.is_symbol_only() {
                     update.commit = self.composer.commit_all();
+                }
+                self.composer.insert(key);
+                if key.ch == ' ' && self.composer.should_commit_after_space() {
+                    update.commit += &self.composer.commit_all();
                     self.remember(&update.commit);
                     return self.finish(update, false);
                 }
-                update.commit = self.composer.commit_overflow();
+                update.commit += &self.composer.commit_overflow();
             }
         }
         self.remember(&update.commit);
@@ -302,7 +305,10 @@ impl Session {
         if event.modifier || event.caps_lock {
             return Action::CommitAndPass;
         }
-        if !self.composer.is_empty() {
+        // 只有符號時先標示著，按 ↓ 可以換成其他符號；按其他鍵就先送出符號，
+        // 再當作組字區是空的照常處理這個鍵（Enter 等鍵也照樣交給 app）
+        let empty = self.composer.is_empty() || (self.composer.is_symbol_only() && event.code != KeyCode::Down);
+        if !empty {
             if let Some(edit) = edit_for(event.code) {
                 return Action::Edit(edit);
             }
@@ -318,15 +324,10 @@ impl Session {
         if !composable && !(self.composer.awaits_symbol() && backtick_symbol(c).is_some()) {
             return Action::CommitAndPass;
         }
-        if self.composer.is_empty() {
-            if c == ' ' {
-                return Action::Pass;
-            }
-            if event.shift && !c.is_ascii_alphabetic() {
-                let full = full_width(c).filter(|_| self.composer.context == Some(Language::Zh));
-                return Action::Direct(full.unwrap_or(c).to_string());
-            }
+        if empty && c == ' ' {
+            return Action::Pass;
         }
+        // Shift 符號也進組字區（依前文決定全形或半形），才能按 ↓ 換成其他符號
         Action::Insert(key)
     }
 
