@@ -118,3 +118,12 @@ impl Suggestion {
         &self.pin.text
     }
 }
+
+/// 打錯一鍵的修正建議。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Correction {
+    /// 修正後會變的那一段文字。
+    pub text: String,
+    /// 修正後的整串按鍵。
+    pub(crate) keys: Vec<Key>,
+}

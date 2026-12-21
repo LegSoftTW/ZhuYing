@@ -41,7 +41,7 @@ typedef struct {
     bool has_marked;                 // 組字區要更新
     const char *marked;              // 組字區的新內容；空字串表示清掉
     uint32_t cursor;                 // 組字區游標（UTF-16 offset）
-    const char *suggestion;          // 推薦氣泡的文字；NULL 表示不顯示
+    const char *suggestion;          // 氣泡的文字（推薦的補完或打錯鍵的修正）；NULL 表示不顯示
     const char *badge;               // 剛切換模式要短暫顯示的字；NULL 表示沒有
     const char *const *candidates;   // 候選窗這一頁；candidate_count 為 0 表示關掉
     uint32_t candidate_count;

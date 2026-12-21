@@ -45,6 +45,13 @@ pub(crate) struct Tuning {
     /// 中文補完後的詞最多比已打的詞少見多少
     pub suggest_max_drop: f64,
     pub suggest_min_score: f64,
+    /// 打錯的鍵離湊不成字詞的段落最多幾鍵（一個音節最多四鍵）
+    pub correct_reach: usize,
+    /// 修正成中文時，分數至少要比原本高多少
+    pub correct_margin: f64,
+    /// 修正成英文字時，至少幾個字母、多常用的字才提
+    pub correct_min_letters: usize,
+    pub correct_min_word: f64,
 }
 
 pub(crate) const TUNING: Tuning = Tuning {
@@ -71,6 +78,10 @@ pub(crate) const TUNING: Tuning = Tuning {
     suggest_min_suffix: 2,
     suggest_max_drop: 0.7,
     suggest_min_score: -6.5,
+    correct_reach: 3,
+    correct_margin: 5.0,
+    correct_min_letters: 4,
+    correct_min_word: -5.0,
 };
 
 /// 同一個程序裡所有輸入對象共用的狀態。
@@ -168,13 +179,15 @@ fn locked_keys(keys: &[Key]) -> Vec<bool> {
 struct Edges<'a> {
     keys: &'a [Key],
     memory: &'a UserMemory,
+    /// 學過的中英判斷要不要加分。
+    learned: bool,
     out: Vec<Segment>,
 }
 
 impl Edges<'_> {
     fn add(&mut self, range: Range<usize>, text: String, language: Option<Language>, kind: Kind, score: f64, reading: Option<String>) {
         let mut score = score;
-        if language.is_some() && kind != Kind::Bopomofo && self.memory.language(&raw_text(&self.keys[range.clone()])) == language {
+        if self.learned && language.is_some() && kind != Kind::Bopomofo && self.memory.language(&raw_text(&self.keys[range.clone()])) == language {
             score += TUNING.user_language_bonus;
         }
         self.out.push(Segment { range, text, language, kind, reading, score });
@@ -254,9 +267,12 @@ impl Engine {
     fn make_edges(&self, keys: &[Key], i: usize, syllables: &[Option<(usize, Syl)>], locked: &[bool], memory: &UserMemory) -> Vec<Segment> {
         let n = keys.len();
         let key = keys[i];
-        let mut edges = Edges { keys, memory, out: vec![] };
+        let mut edges = Edges { keys, memory, learned: true, out: vec![] };
 
-        // 中文詞
+        // 中文詞。第一個音節其實是更長音節的結尾時（「a87」嗎 裡的「87」），
+        // 學過的「87 是中文」說的不是這種情況，不能拿來把前面的鍵拆出去
+        let first_end = syllables[i].map(|(end, _)| end);
+        edges.learned = !(i.saturating_sub(3)..i).any(|start| first_end.is_some() && syllables[start].map(|(end, _)| end) == first_end);
         let mut pos = i;
         let mut readings: Vec<Syl> = vec![];
         while readings.len() < TUNING.max_phrase_syllables && pos < n {
@@ -268,6 +284,8 @@ impl Engine {
                 edges.add(i..pos, text, Some(Language::Zh), Kind::Phrase, score, Some(reading));
             }
         }
+
+        edges.learned = true;
 
         // 還沒打聲調的注音（只會出現在最後）
         if n - i <= 3 && !locked[i..n].contains(&true) {
@@ -433,6 +451,49 @@ impl Engine {
         segments.reverse();
         resolve_symbols(&mut segments, context);
         Some((segments, score))
+    }
+
+    // MARK: 修正
+
+    /// 每一段是不是「湊不成字詞」，很可能是打錯鍵：
+    /// - 字典外又沒學過的英數字串；
+    /// - 緊貼著數字的小寫英文（`cl2`、`a88`），連同那個數字；
+    /// - 緊貼著中文的小寫英文字、數字或半形標點（`你cl`、`台1`、`局,的`）。
+    ///
+    /// 還在打的最後一段不算；`settled` 表示當成已經打完，最後一段也照樣檢查。
+    pub(crate) fn garbled(&self, keys: &[Key], segments: &[Segment], settled: bool) -> Vec<bool> {
+        let memory = self.memory();
+        let letters = |s: &Segment| s.language == Some(Language::En) && matches!(s.kind, Kind::Word | Kind::Unknown);
+        let chinese = |s: &Segment| s.language == Some(Language::Zh) && !s.is_pending();
+        // 前一段與後一段；中間隔著空白就不算相鄰
+        let before = |i: usize| i.checked_sub(1).map(|p| &segments[p]).filter(|p| !p.text.ends_with(' '));
+        let after = |i: usize| segments.get(i + 1).filter(|_| !segments[i].text.ends_with(' '));
+        let beside = |i: usize, test: &dyn Fn(&Segment) -> bool| before(i).is_some_and(test) || after(i).is_some_and(test);
+        let flag = |(i, s): (usize, &Segment)| {
+            // 最後一個英文字後面只跟著撇號或連字號（hadn'）也還沒打完
+            let typing = !settled && !s.text.ends_with(' ') && keys[s.range.end..].iter().all(|k| k.is_word_char() && !k.is_letter());
+            match s.kind {
+                Kind::Number => beside(i, &letters) || (!typing && beside(i, &chinese)),
+                Kind::Unknown if s.language.is_none() => true,
+                Kind::Punct => !typing && beside(i, &chinese),
+                Kind::Word | Kind::Unknown => {
+                    let raw = raw_text(&keys[s.range.clone()]);
+                    // 按著 Shift 打的、選過或送出過的，都是刻意的
+                    let deliberate = keys[s.range.clone()].iter().any(|k| k.shifted)
+                        || memory.word_count(s.text.trim_end()) > 0
+                        || memory.language(&raw) == Some(Language::En);
+                    if deliberate {
+                        false
+                    } else if s.kind == Kind::Unknown && !beside(i, &|n| n.kind == Kind::Number) {
+                        !(typing && self.data.prefix_score(&raw_text(&keys[s.range.start..])).is_some())
+                    } else {
+                        !typing && (beside(i, &chinese) || beside(i, &|n| n.kind == Kind::Number))
+                    }
+                }
+                _ => false,
+            }
+        };
+        segments.iter().enumerate().map(flag).collect()
     }
 
     // MARK: 候選字

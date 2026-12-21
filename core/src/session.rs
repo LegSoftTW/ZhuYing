@@ -44,7 +44,7 @@ impl KeyEvent {
 /// 使用者在輸入法選單裡調整的習慣。
 #[derive(Clone, Copy)]
 pub struct Options {
-    /// 組字時顯示推薦詞，按 Tab 補完。
+    /// 組字時顯示推薦詞與打錯鍵的修正，按 Tab 接受。
     pub suggestions: bool,
     /// 短按 Shift 切換英數模式。
     pub shift_toggles_english: bool,
@@ -76,7 +76,7 @@ pub struct Update {
     pub marked: Option<Marked>,
     /// 候選窗；None 表示關掉。
     pub candidates: Option<CandidateView>,
-    /// 游標旁推薦氣泡的文字；None 表示不顯示。
+    /// 游標旁氣泡的文字（打錯鍵的修正，或推薦的補完），按 Tab 接受；None 表示不顯示。
     pub suggestion: Option<String>,
     /// 剛切換模式，在游標旁短暫顯示。
     pub badge: Option<&'static str>,
@@ -223,11 +223,13 @@ impl Session {
                 Edit::Home => self.composer.move_to_start(),
                 Edit::End => self.composer.move_to_end(),
                 Edit::Accept => {
-                    if self.composer.suggestion().is_none() && self.prediction.is_some() {
-                        return self.accept_prediction(update);
+                    if !self.composer.accept_correction() {
+                        if self.composer.suggestion().is_none() && self.prediction.is_some() {
+                            return self.accept_prediction(update);
+                        }
+                        self.composer.accept_suggestion();
+                        update.commit = self.composer.commit_overflow();
                     }
-                    self.composer.accept_suggestion();
-                    update.commit = self.composer.commit_overflow();
                 }
                 Edit::ShowCandidates => {
                     self.candidates = self.composer.candidates();
@@ -305,9 +307,10 @@ impl Session {
         if event.modifier || event.caps_lock {
             return Action::CommitAndPass;
         }
-        // 只有符號時先標示著，按 ↓ 可以換成其他符號；按其他鍵就先送出符號，
-        // 再當作組字區是空的照常處理這個鍵（Enter 等鍵也照樣交給 app）
-        let empty = self.composer.is_empty() || (self.composer.is_symbol_only() && event.code != KeyCode::Down);
+        // 只有符號時先標示著：↓ 換成其他符號，Enter 送出、Backspace 刪掉、Esc 清掉，跟組字時一樣；
+        // 按其他鍵就先送出符號，再當作組字區是空的照常處理這個鍵
+        let symbol_edit = matches!(event.code, KeyCode::Down | KeyCode::Enter | KeyCode::Backspace | KeyCode::Escape);
+        let empty = self.composer.is_empty() || (self.composer.is_symbol_only() && !symbol_edit);
         if !empty {
             if let Some(edit) = edit_for(event.code) {
                 return Action::Edit(edit);
@@ -389,7 +392,9 @@ impl Session {
         }
         self.prediction = None;
         if self.candidates.is_empty() {
-            update.suggestion = self.composer.suggestion().map(|s| s.completed().to_string());
+            // 有打錯的鍵先提修正，沒有才推薦補完
+            let correction = self.composer.correction().map(|c| c.text);
+            update.suggestion = correction.or_else(|| self.composer.suggestion().map(|s| s.completed().to_string()));
             if update.suggestion.is_none() {
                 self.prediction = self.predict();
                 update.suggestion = self.prediction.clone();

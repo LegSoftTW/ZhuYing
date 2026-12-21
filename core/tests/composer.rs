@@ -15,6 +15,10 @@ fn suggestion(t: &Typist) -> Option<String> {
     t.composer.suggestion().map(|s| s.text)
 }
 
+fn correction(t: &Typist) -> Option<String> {
+    t.composer.correction().map(|c| c.text)
+}
+
 #[test]
 fn chinese() {
     assert_eq!(typed("su3cl3").display(), "你好");
@@ -270,4 +274,84 @@ fn chinese_suggestion() {
     assert!(suggestion(&typed(&dachen("ㄐㄧㄣ ㄊㄧㄢ"))).is_none());
     // 注音還沒打完時不推薦
     assert!(suggestion(&typed(&(dachen("ㄖㄣˊ ㄍㄨㄥ") + "5"))).is_none());
+}
+
+#[test]
+fn corrects_a_neighboring_key() {
+    // 好的三聲（3）按成隔壁的 2：一打錯就提，繼續打下去也還在
+    let mut t = typed("su3cl2");
+    assert_eq!(t.display(), "你cl2");
+    assert_eq!(correction(&t).as_deref(), Some("你好"));
+    t.type_keys("a87");
+    assert_eq!(correction(&t).as_deref(), Some("好嗎"));
+    assert!(t.composer.accept_correction());
+    assert_eq!(t.display(), "你好嗎");
+    assert!(t.composer.correction().is_none() && !t.composer.accept_correction());
+    assert_eq!(t.enter(), "你好嗎");
+    // 錯在句子中間，只顯示改到的那一段
+    let middle = typed(&(dachen("ㄨㄛˇ ㄐㄧㄣ ㄊㄧㄢ") + "cl2" + &dachen("ㄒㄧㄤˇ ㄑㄩˋ")));
+    assert_eq!(correction(&middle).as_deref(), Some("好"));
+}
+
+#[test]
+fn corrects_swapped_keys() {
+    let mut t = typed("su3lc3");
+    assert_eq!(correction(&t).as_deref(), Some("你好"));
+    t.composer.accept_correction();
+    assert_eq!(t.display(), "你好");
+}
+
+#[test]
+fn corrects_misspelled_english() {
+    let mut t = typed("helko");
+    assert_eq!(correction(&t).as_deref(), Some("hello"));
+    t.composer.accept_correction();
+    t.type_keys(" ");
+    assert_eq!(t.committed, "hello ");
+    // 還在打的字（是某個常用字的開頭）先推薦補完，不當成打錯
+    assert!(correction(&typed("inte")).is_none());
+    assert!(correction(&typed("hadn'")).is_none());
+}
+
+#[test]
+fn leaves_deliberate_text_alone() {
+    // 正常的中英數混打
+    for keys in ["su3cl3", "gpt4", "h264", "iphone15", "mp3", "2026", &(dachen("ㄨㄛˇ ㄧㄡˇ") + "3" + &dachen("ㄍㄜ˙")), &(dachen("ㄨㄛˇ ㄩㄥˋ") + "line" + &dachen("ㄉㄜ˙"))] {
+        assert_eq!(correction(&typed(keys)), None, "{keys}");
+    }
+    // 單一個字太容易碰巧湊出來，要緊鄰其他中文才提
+    assert!(correction(&typed("cl2")).is_none());
+    // 按著 Shift 打的不動
+    assert!(correction(&typed("su3CL2")).is_none());
+    // 從候選窗選定原樣輸出的不動
+    let mut t = typed("su3cl2");
+    t.composer.move_left();
+    t.pick("cl");
+    t.composer.move_to_end();
+    assert!(t.composer.correction().is_none());
+    // 游標不在最後、關掉推薦詞時不提
+    let mut m = typed("su3cl2");
+    m.composer.move_left();
+    assert!(m.composer.correction().is_none());
+    let mut off = typed("su3cl2");
+    off.composer.suggests_completions = false;
+    assert!(off.composer.correction().is_none());
+}
+
+#[test]
+fn learned_language_spares_longer_syllables() {
+    // 選過「87」是啊，不是數字
+    let engine = engine();
+    let mut t = Typist::with(None, engine.clone());
+    t.type_keys("87");
+    assert_eq!(t.display(), "87");
+    t.pick("啊");
+    assert_eq!(t.enter(), "啊");
+    let typed = |keys: &str| Typist::with(None, engine.clone()).typed(keys).display();
+    assert_eq!(typed("87"), "啊");
+    assert_eq!(typed("su387"), "你啊");
+    // 嗎、吧、啦的結尾也是 87，不能被拆成「a啊」
+    assert_eq!(typed("cl3a87"), "好嗎");
+    assert_eq!(typed("187"), "吧");
+    assert_eq!(typed("x87"), "啦");
 }
