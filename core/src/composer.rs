@@ -506,7 +506,9 @@ impl Composer {
                 }
                 text.push_str(&segment.text);
                 let word = segment.text.trim();
-                if segment.kind == Kind::Unknown && segment.language == Some(Language::En) && word.chars().count() >= 2 {
+                // 沒打空白就結束、結尾又像注音的（createxu），可能是中文打到一半，不記
+                let finished = segment.text.ends_with(' ') || !self.engine.trails_bopomofo(word);
+                if segment.kind == Kind::Unknown && segment.language == Some(Language::En) && word.chars().count() >= 2 && finished {
                     memory.record_word(word);
                 }
                 if segment.language.is_some() {

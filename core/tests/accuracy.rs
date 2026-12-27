@@ -75,6 +75,30 @@ fn chinese_phrases() {
 }
 
 #[test]
+fn chinese_right_after_english() {
+    // 英文字不打空白直接接中文；全小寫、首字母大寫、全大寫都要分得出來
+    let (lexicon, english) = (source("lexicon.txt"), source("english.txt"));
+    let phrases = common_phrases(&lexicon, 1500);
+    let words: Vec<&str> = top_words(&english, 1500).into_iter().filter(|w| w.len() > 1 && w.chars().all(|c| c.is_ascii_lowercase())).collect();
+    let capitalized = |w: &str| w[..1].to_uppercase() + &w[1..];
+    for style in [str::to_string, capitalized, str::to_uppercase] {
+        let mut wrong = vec![];
+        for (i, word) in words.iter().enumerate() {
+            let (text, reading, _) = phrases[i * 7 % phrases.len()];
+            let word = style(word);
+            let t = typist(None).typed(&(word.clone() + &dachen(reading)));
+            let shown = t.committed.clone() + &t.display();
+            if !shown.strip_prefix(&word).is_some_and(|rest| rest.chars().count() == text.chars().count() && !rest.is_ascii()) {
+                wrong.push(format!("{word}{text}→{shown}"));
+            }
+        }
+        let rate = 1.0 - wrong.len() as f64 / words.len() as f64;
+        println!("英文接中文（{}）：{:.2}%，錯的：{:?}", style("word"), rate * 100.0, &wrong[..wrong.len().min(20)]);
+        assert!(rate > 0.99);
+    }
+}
+
+#[test]
 fn english_sentences() {
     let sentences = [
         "i think we should go to the meeting tomorrow ",

@@ -92,6 +92,10 @@ impl UserMemory {
     }
 
     pub(crate) fn language(&self, keys: &str) -> Option<Language> {
+        // 單獨一個聲調鍵本來就只會照原樣輸出；以前選過而記下來的，會妨礙它當聲調
+        if matches!(keys, " " | "3" | "4" | "6" | "7") {
+            return None;
+        }
         self.store.languages.get(keys).copied()
     }
 

@@ -13,6 +13,10 @@ use crate::syllable::{self, Syl};
 pub(crate) struct Tuning {
     /// 中英切換
     pub switch_penalty: f64,
+    /// 兩個英文字中間沒有空白就黏在一起
+    pub glued_word_penalty: f64,
+    /// 按過 Shift 的英文字，前面至少這麼多鍵不能拿來組注音
+    pub shift_min_letters: usize,
     /// 沒被英文字吸收的空白
     pub space_score: f64,
     pub number_base: f64,
@@ -38,6 +42,8 @@ pub(crate) struct Tuning {
     pub max_word_length: usize,
     /// 原樣按鍵與注音放在候選窗第一頁最後兩格（第 8、9 個）
     pub literal_slot: usize,
+    /// 起點不同的音節，最多幾個字排在候選窗第一頁
+    pub other_front: usize,
     /// 英文打到幾個字母才推薦
     pub suggest_min_letters: usize,
     /// 補上的部分至少幾個字母
@@ -56,6 +62,8 @@ pub(crate) struct Tuning {
 
 pub(crate) const TUNING: Tuning = Tuning {
     switch_penalty: 1.0,
+    glued_word_penalty: 4.0,
+    shift_min_letters: 2,
     space_score: -1.5,
     number_base: -3.0,
     number_per_digit: -0.3,
@@ -74,6 +82,7 @@ pub(crate) const TUNING: Tuning = Tuning {
     max_phrase_syllables: 6,
     max_word_length: 30,
     literal_slot: 7,
+    other_front: 4,
     suggest_min_letters: 3,
     suggest_min_suffix: 2,
     suggest_max_drop: 0.7,
@@ -156,22 +165,17 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// 按過 Shift 的字母所在的整個英文字，不能拿來組注音。
+/// 按過 Shift 的英文字裡，不能拿來組注音的鍵：開頭到最後一次按 Shift 的字母（至少兩個鍵）。
+/// 再後面的可能還是同一個字（iPhone），也可能已經接著打中文（App我），照一般方式判斷。
 fn locked_keys(keys: &[Key]) -> Vec<bool> {
     let mut locked = vec![false; keys.len()];
-    let is_word = |k: Key| k.is_letter() || k.ch == '\'';
-    for (i, key) in keys.iter().enumerate() {
-        if !(key.shifted && key.is_letter()) {
-            continue;
+    let mut start = 0;
+    while start < keys.len() {
+        let word = keys[start..].iter().take_while(|k| k.is_letter() || k.ch == '\'').count();
+        if let Some(last) = keys[start..start + word].iter().rposition(|k| k.shifted && k.is_letter()) {
+            locked[start..start + (last + 1).max(TUNING.shift_min_letters).min(word)].fill(true);
         }
-        let (mut lo, mut hi) = (i, i);
-        while lo > 0 && is_word(keys[lo - 1]) {
-            lo -= 1;
-        }
-        while hi + 1 < keys.len() && is_word(keys[hi + 1]) {
-            hi += 1;
-        }
-        locked[lo..=hi].fill(true);
+        start += word + 1;
     }
     locked
 }
@@ -235,7 +239,7 @@ impl Engine {
     pub(crate) fn analyze(&self, keys: &[Key], pins: &[Segment]) -> Analysis {
         let n = keys.len();
         let locked = locked_keys(keys);
-        let syllables: Vec<_> = (0..n).map(|i| self.syllable(keys, i, &locked)).collect();
+        let syllables: Vec<_> = (0..n).map(|i| self.syllable(keys, i).filter(|(end, _)| !locked[i..*end].contains(&true))).collect();
         let memory = self.memory();
         let mut edges: Vec<Vec<Segment>> = (0..n).map(|i| self.make_edges(keys, i, &syllables, &locked, &memory)).collect();
         for pin in pins {
@@ -248,14 +252,11 @@ impl Engine {
         Analysis { keys: keys.to_vec(), syllables, edges }
     }
 
-    fn syllable(&self, keys: &[Key], i: usize, locked: &[bool]) -> Option<(usize, Syl)> {
+    fn syllable(&self, keys: &[Key], i: usize) -> Option<(usize, Syl)> {
         let mut t = i + 1;
         while t < keys.len() && t <= i + 3 {
             let key = keys[t];
             if let Some(tone) = syllable::tone_for_key(key.ch).filter(|_| !key.shifted) {
-                if locked[i..=t].contains(&true) {
-                    return None;
-                }
                 let syl = syllable::ordered_symbols(&keys[i..t])?.with_tone(tone);
                 return self.data.is_syllable(syl).then_some((t + 1, syl));
             }
@@ -311,7 +312,7 @@ impl Engine {
                     Some(s) => s,
                     None => {
                         kind = Kind::Unknown;
-                        if memory.word_count(&word) > 0 {
+                        if self.knows_word(&word, memory) {
                             TUNING.user_word_score
                         } else {
                             TUNING.unknown_base + TUNING.unknown_per_char * (q - i) as f64
@@ -370,6 +371,25 @@ impl Engine {
         edges.out
     }
 
+    /// 使用者打過這個字典外的英文字。只打過一次、又像是英文字後面接著還沒打完的注音
+    /// （`createxu`）的，多半是當時判斷錯，不算。
+    fn knows_word(&self, word: &str, memory: &UserMemory) -> bool {
+        match memory.word_count(word) {
+            0 => false,
+            1 => !self.trails_bopomofo(word),
+            _ => true,
+        }
+    }
+
+    /// 是不是英文字後面緊接著兩三個鍵的注音。
+    pub(crate) fn trails_bopomofo(&self, word: &str) -> bool {
+        let keys: Vec<Key> = word.to_lowercase().chars().map(Key::new).collect();
+        (2..=3).any(|tail| {
+            let Some(at) = keys.len().checked_sub(tail).filter(|&at| at >= 2) else { return false };
+            syllable::ordered_symbols(&keys[at..]).is_some_and(|s| self.data.prefix_best(s).is_some()) && self.data.word_score(&raw_text(&keys[..at])).is_some()
+        })
+    }
+
     fn best_phrase(&self, readings: &[Syl], reading: &str, memory: &UserMemory) -> Option<(String, f64)> {
         let mut best = self.data.lookup(readings).next()?;
         let top = best.score;
@@ -419,6 +439,8 @@ impl Engine {
                     }
                     let nl = if e.language.is_none() { l } else { index(e.language) };
                     let penalty = if e.language.is_some() && l != 0 && nl != l { TUNING.switch_penalty } else { 0.0 };
+                    let glued = i > 0 && l == 2 && nl == 2 && analysis.keys[i - 1].is_letter() && analysis.keys[i].is_letter();
+                    let penalty = if glued { TUNING.glued_word_penalty } else { penalty };
                     let score = best[i][l] + e.score - penalty;
                     let j = e.range.end;
                     if score > best[j][nl] {
@@ -498,6 +520,28 @@ impl Engine {
 
     // MARK: 候選字
 
+    /// 以 `range` 的結尾結束、起點跟目前切法不同的單一音節的字，各種起點輪流排。
+    /// `current`：目前最後一個中文音節的起點；不是中文時為 None。
+    fn other_syllables(&self, keys: &[Key], range: &Range<usize>, current: Option<usize>) -> Vec<Candidate> {
+        let end = range.end;
+        // 中文裡比目前短的，只有英文字後面的第一個字才可能是切錯（「levelsu3」的 u3）
+        let shorter = current.is_none_or(|start| start == range.start && start > 0 && keys[start - 1].is_letter());
+        let shown = current.unwrap_or(range.start);
+        let mut ranked: Vec<(usize, Candidate)> = vec![];
+        for start in end.saturating_sub(4)..end {
+            if start == shown || (start > shown && !shorter) {
+                continue;
+            }
+            let Some((_, syl)) = self.syllable(keys, start).filter(|(e, _)| *e == end) else { continue };
+            let entries = self.data.lookup(&[syl]).take(60).filter(|e| e.score > -50.0);
+            ranked.extend(entries.enumerate().map(|(rank, entry)| {
+                (rank, Candidate { text: entry.text, range: start..end, language: Language::Zh, reading: Some(syl.to_string()), is_symbol: false })
+            }));
+        }
+        ranked.sort_by_key(|(rank, _)| *rank);
+        ranked.into_iter().map(|(_, candidate)| candidate).collect()
+    }
+
     /// `syllable_starts`：游標前連續中文音節的起點（由前到後），用來列出以游標結尾的各種長度詞。
     pub(crate) fn candidates(&self, analysis: &Analysis, segment: &Segment, syllable_starts: &[usize]) -> Vec<Candidate> {
         // 單一符號鍵：列出全形、半形與相近的符號
@@ -525,6 +569,18 @@ impl Engine {
                 alternative = Some((Candidate { text, range: range.clone(), language: Language::Zh, reading, is_symbol: false }, true));
             }
         }
+        // 同樣以游標結尾、但起點不同的音節（「xa87」的 87 是啊、a87 是嗎）：
+        // 現在不是中文時，多抓幾個鍵的排最前面；已經是中文就排在第一頁後段；其餘排最後
+        let mut others = self.other_syllables(keys, &range, syllable_starts.last().copied().filter(|_| chinese));
+        if !chinese {
+            // 同一種起點裡的順序不變
+            others.sort_by_key(|c| c.range.start >= range.start);
+        }
+        let front = others.iter().take_while(|c| chinese || c.range.start < range.start).count().min(TUNING.other_front);
+        let front: Vec<Candidate> = others.drain(..front).collect();
+        if !chinese {
+            list.extend(front.iter().cloned());
+        }
         if let Some((alt, true)) = &alternative {
             list.push(alt.clone());
         }
@@ -546,6 +602,8 @@ impl Engine {
                     list.push(Candidate { text: entry.text, range: *start..range.end, language: Language::Zh, reading: Some(reading.clone()), is_symbol: false });
                 }
             }
+            let at = list.len().min(TUNING.literal_slot - front.len());
+            list.splice(at..at, front);
             // 原樣按鍵與注音
             let mut literals = vec![Candidate { text: raw_text(&keys[range.clone()]), range: range.clone(), language: Language::En, reading: None, is_symbol: false }];
             let mut symbols = String::new();
@@ -570,6 +628,8 @@ impl Engine {
         if let Some((alt, false)) = alternative {
             list.push(alt);
         }
+        list.extend(others);
+
         let mut seen = HashSet::new();
         list.retain(|c| seen.insert((c.range.clone(), c.text.clone())));
         list

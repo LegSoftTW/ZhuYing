@@ -1,7 +1,9 @@
 mod support;
 
+use std::sync::Arc;
+
 use support::{dachen, engine, Typist};
-use zhuying_core::{Language, MAX_KEYS};
+use zhuying_core::{Engine, Language, UserMemory, MAX_KEYS};
 
 fn typed(text: &str) -> Typist {
     Typist::new().typed(text)
@@ -45,6 +47,61 @@ fn shift_locks_english() {
     // 按過 Shift 的字整個是英文，即使後半能拼成注音
     assert_eq!(typed("Su3").display(), "Su3");
     assert_eq!(typed("iPhone ").committed, "iPhone ");
+}
+
+#[test]
+fn chinese_right_after_english() {
+    for (keys, text) in [("hello", "hello"), ("Claude", "Claude"), ("iPhone", "iPhone"), ("LINE", "LINE"), ("ChatGPT", "ChatGPT")] {
+        assert_eq!(typed(&(keys.to_string() + &dachen("ㄋㄧˇ ㄏㄠˇ"))).display(), format!("{text}你好"));
+        assert_eq!(typed(&(keys.to_string() + &dachen("ㄧㄠˋ"))).display(), format!("{text}要"));
+    }
+    // 兩個英文字之間一定有空白，不會把 up 當成黏在後面的另一個字
+    assert_eq!(typed("forup ").display(), "for因");
+    // 大寫的字後面接數字、空白還是英文
+    assert_eq!(typed("Room204").display(), "Room204");
+    assert_eq!(typed("Backup ").enter(), "Backup ");
+}
+
+#[test]
+fn misjudged_words_in_memory_do_not_stick() {
+    // 以前判斷錯而記成英文字的（createxu、slackwj），與單獨的聲調鍵，不能讓後面的中文出不來
+    let path = std::env::temp_dir().join(format!("zhuying-test-{}.json", std::process::id()));
+    std::fs::write(&path, r#"{"languages":{" ":"en","3":"en"},"words":{"createxu":1,"slackwj":1,"finmind":5}}"#).unwrap();
+    let engine = Arc::new(Engine::new(engine().data.clone(), UserMemory::new(Some(path.clone()))));
+    std::fs::remove_file(&path).unwrap();
+    let typed = |keys: &str| Typist::with(None, engine.clone()).typed(keys).display();
+    assert_eq!(typed("createxu3"), "create理");
+    assert_eq!(typed("slackwj/ "), "slack通");
+    assert_eq!(typed("finmindji3"), "finmind我");
+}
+
+#[test]
+fn candidates_reach_further_back() {
+    // 顯示成 xa87：87 是啊，再往前一個鍵 a87 是嗎，兩種都能選
+    let mut t = typed("xa87");
+    assert_eq!(t.display(), "xa87");
+    let list = candidate_texts(&t);
+    assert_eq!(list[0], "嗎");
+    assert!(list[..9].contains(&"啊".to_string()), "{list:?}");
+    t.pick("嗎");
+    assert_eq!(t.display(), "x嗎");
+    // 按過 Shift 的字也可以
+    let mut s = typed("Su3");
+    s.pick("以");
+    assert_eq!(s.display(), "S以");
+    // 已經是中文、但多抓了一個鍵
+    let mut l = typed("levelsu3");
+    assert_eq!(l.display(), "level你");
+    assert_eq!(candidate_texts(&l)[0], "你");
+    assert!(candidate_texts(&l)[..9].contains(&"以".to_string()));
+    l.pick("以");
+    assert_eq!(l.display(), "levels以");
+    // 數字的尾巴是注音
+    let mut n = typed("must5187");
+    n.pick("吧");
+    assert_eq!(n.display(), "must5吧");
+    // 一般中文的候選不受影響
+    assert!(!candidate_texts(&typed("su3")).contains(&"以".to_string()));
 }
 
 #[test]
