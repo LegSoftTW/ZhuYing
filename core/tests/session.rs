@@ -257,6 +257,23 @@ fn english_mode_is_shared_across_sessions() {
     assert!(b.handle_key(&event('s')).handled);
 }
 
+#[test]
+fn candidates_by_mouse() {
+    let mut s = session();
+    assert!(s.pick_candidate(0).is_none() && s.page_candidates(1).is_none());
+    type_keys(&mut s, "su3");
+    let first = press(&mut s, KeyCode::Down).candidates.expect("要開候選窗");
+    let second = s.page_candidates(1).and_then(|u| u.candidates).expect("還開著");
+    assert_eq!((second.page, second.selected), (first.page + 1, 0));
+    assert_ne!(first.items, second.items);
+    // 超過這一頁的不算；點了就換成那個字
+    assert!(s.pick_candidate(500).is_none());
+    s.page_candidates(-1);
+    let update = s.pick_candidate(1).expect("點得到");
+    assert_eq!(marked(&update), Some(first.items[1].as_str()));
+    assert!(update.candidates.is_none());
+}
+
 /// `test_key` 的答案要跟實際處理的結果一致（Windows 會先問再送按鍵）。
 #[test]
 fn test_key_matches_handle_key() {

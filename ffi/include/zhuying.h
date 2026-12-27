@@ -64,6 +64,9 @@ const ZYUpdate *zy_session_key(ZYSession *session, uint32_t code, uint32_t ch, u
 void zy_session_shift_down(ZYSession *session, double time);
 // 沒有切換模式時回傳 NULL。
 const ZYUpdate *zy_session_shift_up(ZYSession *session, double time);
+// 用滑鼠點候選窗這一頁的第幾個（從 0 開始）、翻頁；候選窗沒開時回傳 NULL。
+const ZYUpdate *zy_session_pick(ZYSession *session, uint32_t index);
+const ZYUpdate *zy_session_page(ZYSession *session, int32_t delta);
 const ZYUpdate *zy_session_commit(ZYSession *session);
 
 #endif

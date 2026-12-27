@@ -153,6 +153,19 @@ final class InputController: IMKInputController {
         }
     }
 
+    // MARK: - 用滑鼠選字
+
+    func pickCandidate(_ index: Int) {
+        zy_engine_cancel_shift(Core.engine)
+        guard let client = client(), let update = zy_session_pick(session, UInt32(index)) else { return }
+        apply(update.pointee, client: client)
+    }
+
+    func turnCandidatePage(_ delta: Int) {
+        guard let client = client(), let update = zy_session_page(session, Int32(delta)) else { return }
+        apply(update.pointee, client: client)
+    }
+
     /// 照核心回傳的結果更新文件與視窗。
     private func apply(_ update: ZYUpdate, client: IMKTextInput) {
         let notFound = NSRange(location: NSNotFound, length: NSNotFound)
@@ -171,7 +184,7 @@ final class InputController: IMKInputController {
         if update.candidate_count > 0, let candidates = update.candidates {
             let items = (0..<Int(update.candidate_count)).map { String(cString: candidates[$0]!) }
             let pageLabel = update.pages > 1 ? "\(update.page + 1)/\(update.pages)" : nil
-            CandidatePanel.shared.show(items, selected: Int(update.selected), pageLabel: pageLabel, below: lineRect(client))
+            CandidatePanel.shared.show(items, selected: Int(update.selected), pageLabel: pageLabel, below: lineRect(client), for: self)
         } else {
             CandidatePanel.shared.hide()
         }

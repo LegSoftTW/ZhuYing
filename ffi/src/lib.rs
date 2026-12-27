@@ -70,6 +70,10 @@ impl ZYSession {
         };
         &self.update
     }
+
+    fn publish_some(&mut self, update: Option<Update>) -> *const ZYUpdate {
+        update.map_or(ptr::null(), |update| self.publish(update))
+    }
 }
 
 /// 核心出錯時不能讓整個輸入法程序跟著結束：攔下來，當成這次事件沒處理。
@@ -157,6 +161,24 @@ pub unsafe extern "C" fn zy_session_activate(session: *mut ZYSession) {
 /// # Safety
 /// `session` 必須來自 `zy_session_new`。
 #[no_mangle]
+pub unsafe extern "C" fn zy_session_pick(session: *mut ZYSession, index: u32) -> *const ZYUpdate {
+    let session = &mut *session;
+    let update = guard(None, || session.session.pick_candidate(index as usize));
+    session.publish_some(update)
+}
+
+/// # Safety
+/// `session` 必須來自 `zy_session_new`。
+#[no_mangle]
+pub unsafe extern "C" fn zy_session_page(session: *mut ZYSession, delta: i32) -> *const ZYUpdate {
+    let session = &mut *session;
+    let update = guard(None, || session.session.page_candidates(delta as isize));
+    session.publish_some(update)
+}
+
+/// # Safety
+/// `session` 必須來自 `zy_session_new`。
+#[no_mangle]
 pub unsafe extern "C" fn zy_session_key(session: *mut ZYSession, code: u32, ch: u32, flags: u32) -> *const ZYUpdate {
     let session = &mut *session;
     let code = match code {
@@ -193,10 +215,8 @@ pub unsafe extern "C" fn zy_session_shift_down(session: *mut ZYSession, time: f6
 #[no_mangle]
 pub unsafe extern "C" fn zy_session_shift_up(session: *mut ZYSession, time: f64) -> *const ZYUpdate {
     let session = &mut *session;
-    match guard(None, || session.session.shift_up(time)) {
-        Some(update) => session.publish(update),
-        None => ptr::null(),
-    }
+    let update = guard(None, || session.session.shift_up(time));
+    session.publish_some(update)
 }
 
 /// # Safety

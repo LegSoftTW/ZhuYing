@@ -6,6 +6,7 @@ final class CandidatePanel {
 
     private let panel: NSPanel
     private let listView = CandidateListView()
+    private weak var controller: InputController?
 
     private init() {
         panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -23,10 +24,14 @@ final class CandidatePanel {
         background.layer?.masksToBounds = true
         background.addSubview(listView)
         panel.contentView = background
+
+        listView.onPick = { [weak self] in self?.controller?.pickCandidate($0) }
+        listView.onTurnPage = { [weak self] in self?.controller?.turnCandidatePage($0) }
     }
 
     /// 顯示這一頁；已經開著就留在原位，只換內容。
-    func show(_ items: [String], selected: Int, pageLabel: String?, below caret: NSRect) {
+    func show(_ items: [String], selected: Int, pageLabel: String?, below caret: NSRect, for controller: InputController) {
+        self.controller = controller
         listView.configure(items: items, selected: selected, pageLabel: pageLabel)
         let size = listView.fittingSize
         let origin = panel.frame.origin
@@ -43,6 +48,7 @@ final class CandidatePanel {
 
     func hide() {
         panel.orderOut(nil)
+        listView.resetPointer()
     }
 
     private func place(below caret: NSRect) {
@@ -68,6 +74,12 @@ private final class CandidateListView: NSView {
     private var selected = 0
     private var pageLabel: String?
 
+    var onPick: ((Int) -> Void)?
+    var onTurnPage: ((Int) -> Void)?
+    /// 滑鼠移到的那一列；候選窗剛好開在滑鼠下面、滑鼠沒動時不算。
+    private var hovered: Int?
+    private var scrolled: CGFloat = 0
+
     override var isFlipped: Bool { true }
 
     func configure(items: [String], selected: Int, pageLabel: String?) {
@@ -84,6 +96,57 @@ private final class CandidateListView: NSView {
         return NSSize(width: ceil(width), height: Self.inset * 2 + rowHeight * CGFloat(items.count) + footer)
     }
 
+    // MARK: - 滑鼠
+
+    func resetPointer() {
+        hovered = nil
+        scrolled = 0
+    }
+
+    private func row(at event: NSEvent) -> Int? {
+        let point = convert(event.locationInWindow, from: nil)
+        guard bounds.contains(point), point.y >= Self.inset else { return nil }
+        let index = Int((point.y - Self.inset) / rowHeight)
+        return items.indices.contains(index) ? index : nil
+    }
+
+    private func hover(_ row: Int?) {
+        guard hovered != row else { return }
+        hovered = row
+        needsDisplay = true
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseMoved(with event: NSEvent) { hover(row(at: event)) }
+
+    override func mouseDragged(with event: NSEvent) { hover(row(at: event)) }
+
+    override func mouseExited(with event: NSEvent) { hover(nil) }
+
+    override func mouseDown(with event: NSEvent) { hover(row(at: event)) }
+
+    override func mouseUp(with event: NSEvent) {
+        if let row = row(at: event) { onPick?(row) }
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        // 手指離開後的慣性不算，免得一次翻過好幾頁
+        guard event.momentumPhase.isEmpty else { return }
+        if event.phase == .began { scrolled = 0 }
+        scrolled += event.scrollingDeltaY
+        let step: CGFloat = event.hasPreciseScrollingDeltas ? 40 : 1
+        guard abs(scrolled) >= step else { return }
+        onTurnPage?(scrolled < 0 ? 1 : -1)
+        scrolled = 0
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         for (i, item) in items.enumerated() {
             let row = NSRect(x: Self.inset, y: Self.inset + rowHeight * CGFloat(i),
@@ -91,6 +154,9 @@ private final class CandidateListView: NSView {
             let isSelected = i == selected
             if isSelected {
                 NSColor.controlAccentColor.setFill()
+                NSBezierPath(roundedRect: row, xRadius: 6, yRadius: 6).fill()
+            } else if i == hovered {
+                NSColor.labelColor.withAlphaComponent(0.08).setFill()
                 NSBezierPath(roundedRect: row, xRadius: 6, yRadius: 6).fill()
             }
             let numberColor = isSelected ? NSColor.white.withAlphaComponent(0.8) : NSColor.labelColor.withAlphaComponent(0.4)

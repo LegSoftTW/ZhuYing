@@ -159,6 +159,17 @@ impl Session {
         self.prediction = None;
     }
 
+    /// 用滑鼠點候選窗這一頁的第幾個。
+    pub fn pick_candidate(&mut self, index: usize) -> Option<Update> {
+        let index = self.selected / PAGE_SIZE * PAGE_SIZE + index;
+        (index < self.candidates.len()).then(|| self.apply_candidate(CandidateAction::Select(index), Update { handled: true, ..Update::default() }))
+    }
+
+    /// 用滾輪翻候選窗。
+    pub fn page_candidates(&mut self, delta: isize) -> Option<Update> {
+        (!self.candidates.is_empty()).then(|| self.apply_candidate(CandidateAction::Page(delta), Update { handled: true, ..Update::default() }))
+    }
+
     /// 這個按鍵會不會被輸入法吃掉（不改變任何狀態）。
     pub fn test_key(&self, event: &KeyEvent) -> bool {
         !matches!(self.decide(event), Action::Pass | Action::CommitAndPass)
@@ -183,33 +194,7 @@ impl Session {
                 }
                 return self.finish(update, false);
             }
-            Action::Candidate(action) => {
-                let count = self.candidates.len() as isize;
-                let page_start = (self.selected / PAGE_SIZE * PAGE_SIZE) as isize;
-                match action {
-                    CandidateAction::Hide => self.candidates.clear(),
-                    CandidateAction::Move(delta) => self.selected = (self.selected as isize + delta).clamp(0, count - 1) as usize,
-                    CandidateAction::Page(delta) => {
-                        let start = page_start + delta * PAGE_SIZE as isize;
-                        if (0..count).contains(&start) {
-                            self.selected = start as usize;
-                        }
-                    }
-                    CandidateAction::Select(index) => {
-                        let candidate = self.candidates[index].clone();
-                        self.candidates.clear();
-                        self.composer.select(&candidate);
-                        // 只有符號時，選好就直接送出
-                        if self.composer.is_symbol_only() {
-                            update.commit = self.composer.commit_all();
-                            self.remember(&update.commit);
-                            return self.finish(update, false);
-                        }
-                        return self.finish(update, true);
-                    }
-                }
-                return self.finish(update, false);
-            }
+            Action::Candidate(action) => return self.apply_candidate(action, update),
             Action::Edit(edit) => match edit {
                 Edit::Commit => {
                     update.commit = self.composer.commit_all();
@@ -255,6 +240,34 @@ impl Session {
         }
         self.remember(&update.commit);
         self.finish(update, true)
+    }
+
+    fn apply_candidate(&mut self, action: CandidateAction, mut update: Update) -> Update {
+        let count = self.candidates.len() as isize;
+        let page_start = (self.selected / PAGE_SIZE * PAGE_SIZE) as isize;
+        match action {
+            CandidateAction::Hide => self.candidates.clear(),
+            CandidateAction::Move(delta) => self.selected = (self.selected as isize + delta).clamp(0, count - 1) as usize,
+            CandidateAction::Page(delta) => {
+                let start = page_start + delta * PAGE_SIZE as isize;
+                if (0..count).contains(&start) {
+                    self.selected = start as usize;
+                }
+            }
+            CandidateAction::Select(index) => {
+                let candidate = self.candidates[index].clone();
+                self.candidates.clear();
+                self.composer.select(&candidate);
+                // 只有符號時，選好就直接送出
+                if self.composer.is_symbol_only() {
+                    update.commit = self.composer.commit_all();
+                    self.remember(&update.commit);
+                    return self.finish(update, false);
+                }
+                return self.finish(update, true);
+            }
+        }
+        self.finish(update, false)
     }
 
     /// 單獨按下 Shift（沒有同時按著其他修飾鍵）。
