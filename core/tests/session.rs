@@ -253,8 +253,37 @@ fn english_mode_is_shared_across_sessions() {
     a.shift_down(1.0);
     a.shift_up(1.1);
     assert!(!b.handle_key(&event('s')).handled);
-    shared.set_english_only(false);
+    shared.set_english_only("", false);
     assert!(b.handle_key(&event('s')).handled);
+}
+
+#[test]
+fn english_mode_is_remembered_per_app() {
+    let path = std::env::temp_dir().join(format!("zhuying-test-apps-{}.json", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let data = engine().data.clone();
+    let open = || Arc::new(zhuying_core::Engine::new(data.clone(), UserMemory::new(Some(path.clone()))));
+    let shared = open();
+    let mut s = Session::new(shared.clone());
+    assert!(s.activate("terminal").is_none());
+    s.shift_down(1.0);
+    assert_eq!(s.shift_up(1.1).and_then(|u| u.badge), Some("A"));
+    // 換到別的 app 還是自動判斷，回來又是英數；模式不同才提示
+    assert_eq!(s.activate("chat").and_then(|u| u.badge), Some("注"));
+    assert!(s.handle_key(&event('s')).handled);
+    press(&mut s, KeyCode::Escape);
+    assert!(s.activate("notes").is_none());
+    assert_eq!(s.activate("terminal").and_then(|u| u.badge), Some("A"));
+    assert!(!s.handle_key(&event('s')).handled);
+    // 清除學習記錄不影響；重新開機後還記得
+    shared.memory().clear();
+    let mut again = Session::new(open());
+    assert_eq!(again.activate("terminal").and_then(|u| u.badge), Some("A"));
+    // 關掉這個習慣就全部回到自動判斷
+    shared.reset_english_only();
+    assert!(s.handle_key(&event('s')).handled);
+    assert!(Session::new(open()).activate("terminal").is_none());
+    let _ = std::fs::remove_file(&path);
 }
 
 #[test]
@@ -333,7 +362,7 @@ fn predictor_plugin_supplies_continuations() {
     // 換了輸入對象，前文就不算數
     type_keys(&mut s, &dachen("ㄐㄧㄣ ㄊㄧㄢ"));
     press(&mut s, KeyCode::Enter);
-    s.activate();
+    s.activate("");
     assert!(!s.test_key(&KeyEvent::new(KeyCode::Tab)));
     assert!(press(&mut s, KeyCode::Other).suggestion.is_none());
 
@@ -360,7 +389,7 @@ fn memory_is_shared_between_processes() {
     let mut second = Session::new(b.clone());
     assert_eq!(marked(&type_keys(&mut second, "2. ").1), Some("都"));
     press(&mut second, KeyCode::Escape);
-    second.activate();
+    second.activate("");
     assert_eq!(marked(&type_keys(&mut second, "2. ").1), Some("2. "));
 
     // 清除學習記錄也會寫進檔案

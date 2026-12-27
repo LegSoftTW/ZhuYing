@@ -28,6 +28,8 @@ struct Store {
     languages: BTreeMap<String, Language>,
     /// 字典外的英文字 → 次數
     words: BTreeMap<String, u32>,
+    /// 停在英數模式的 app
+    english_apps: HashSet<String>,
 }
 
 #[derive(Clone)]
@@ -36,6 +38,7 @@ enum Change {
     Alone { reading: String, text: String },
     /// 記住一組前後字，同時忘掉換成其他同音字的。
     Pair { pair: String, rivals: Vec<String> },
+    Mode { app: String, english: bool },
     Language { keys: String, language: Language },
     Word(String),
 }
@@ -115,6 +118,12 @@ impl UserMemory {
                 self.store.pairs.retain(|p| !rivals.contains(p));
                 self.store.pairs.insert(pair.clone());
             }
+            Change::Mode { app, english: true } => {
+                self.store.english_apps.insert(app.clone());
+            }
+            Change::Mode { app, english: false } => {
+                self.store.english_apps.remove(app);
+            }
             Change::Language { keys, language } => {
                 self.store.languages.insert(keys.clone(), *language);
             }
@@ -159,6 +168,10 @@ impl UserMemory {
         self.store.languages.get(&language_key(keys, range)).copied()
     }
 
+    pub(crate) fn english_apps(&self) -> &HashSet<String> {
+        &self.store.english_apps
+    }
+
     /// 偏好原樣輸出的按鍵字串中最長的長度（沒有就是 0）。
     pub(crate) fn longest_english(&self) -> usize {
         self.longest_english
@@ -180,6 +193,11 @@ impl UserMemory {
         self.record(Change::Pair { pair, rivals });
     }
 
+    pub(crate) fn record_mode(&mut self, app: &str, english: bool) {
+        self.record(Change::Mode { app: app.into(), english });
+        self.save();
+    }
+
     pub(crate) fn record_language(&mut self, language: Language, keys: &[Key], range: Range<usize>) {
         self.record(Change::Language { keys: language_key(keys, range), language });
     }
@@ -188,9 +206,9 @@ impl UserMemory {
         self.record(Change::Word(word.to_lowercase()));
     }
 
-    /// 清掉所有學習記錄。
+    /// 清掉所有學習記錄；每個 app 的模式不算。
     pub fn clear(&mut self) {
-        self.store = Store::default();
+        self.store = Store { english_apps: std::mem::take(&mut self.store.english_apps), ..Store::default() };
         self.pending.clear();
         self.measure();
         self.write();

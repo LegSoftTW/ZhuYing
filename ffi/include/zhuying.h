@@ -53,13 +53,15 @@ typedef struct {
 // 開啟詞庫檔與學習記錄檔；失敗回傳 NULL。
 ZYEngine *zy_engine_open(const char *data_path, const char *memory_path);
 void zy_engine_clear_memory(ZYEngine *engine);
-void zy_engine_set_english_only(ZYEngine *engine, bool english);
+// 所有 app 都回到自動判斷中英。
+void zy_engine_reset_english_only(ZYEngine *engine);
 void zy_engine_cancel_shift(ZYEngine *engine);
 
 ZYSession *zy_session_new(ZYEngine *engine);
 void zy_session_free(ZYSession *session);
 void zy_session_set_options(ZYSession *session, bool suggestions, bool shift_toggles_english);
-void zy_session_activate(ZYSession *session);
+// 輸入對象取得焦點。app 是它所屬的 app，英數模式每個 app 各自記住；模式跟上一個 app 一樣時回傳 NULL。
+const ZYUpdate *zy_session_activate(ZYSession *session, const char *app);
 const ZYUpdate *zy_session_key(ZYSession *session, uint32_t code, uint32_t ch, uint32_t flags);
 void zy_session_shift_down(ZYSession *session, double time);
 // 沒有切換模式時回傳 NULL。

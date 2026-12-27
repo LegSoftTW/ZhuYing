@@ -273,7 +273,7 @@ impl TextService_Impl {
         if let Some(badge) = update.badge {
             ui.show_badge(badge, anchor);
         }
-        self.refresh_mode_button(engine().is_some_and(|e| e.english_only()));
+        self.refresh_mode_button(engine().is_some_and(|e| e.english_only("")));
     }
 
     fn refresh_mode_button(&self, english: bool) {
@@ -296,8 +296,8 @@ impl TextService_Impl {
     pub fn toggle_english(&self) {
         let Some(engine) = engine() else { return };
         self.commit_all();
-        let english = !engine.english_only();
-        engine.set_english_only(english);
+        let english = !engine.english_only("");
+        engine.set_english_only("", english);
         if let Some((ui, anchor)) = self.ui() {
             ui.show_badge(if english { "A" } else { "注" }, anchor);
         }
@@ -316,7 +316,7 @@ impl TextService_Impl {
         let options = settings::options();
         settings::set_shift_toggles_english(!options.shift_toggles_english);
         if let Some(engine) = engine() {
-            engine.set_english_only(false);
+            engine.reset_english_only();
         }
         self.refresh_mode_button(false);
     }
@@ -430,7 +430,7 @@ impl TextService_Impl {
             }
         }
         self.state.borrow_mut().thread_mgr = Some(thread_mgr);
-        self.with_session((), |session| session.activate());
+        self.with_session((), |session| drop(session.activate("")));
         Ok(())
     }
 }
@@ -587,7 +587,7 @@ impl ITfThreadMgrEventSink_Impl for TextService_Impl {
             if let Some((ui, _)) = self.ui() {
                 ui.hide_all();
             }
-            self.with_session((), |session| session.activate());
+            self.with_session((), |session| drop(session.activate("")));
             Ok(())
         })
     }

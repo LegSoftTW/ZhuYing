@@ -60,7 +60,7 @@ final class InputController: IMKInputController {
 
     @objc private func toggleShiftTogglesEnglish(_ sender: Any?) {
         Settings.shiftTogglesEnglish.toggle()
-        zy_engine_set_english_only(Core.engine, false)
+        zy_engine_reset_english_only(Core.engine)
     }
 
     @objc private func clearMemory(_ sender: Any?) {
@@ -85,8 +85,14 @@ final class InputController: IMKInputController {
 
     override func activateServer(_ sender: Any!) {
         _ = Self.pointerMonitor
-        (sender as? IMKTextInput)?.overrideKeyboard(withKeyboardNamed: "com.apple.keylayout.ABC")
-        zy_session_activate(session)
+        let client = sender as? IMKTextInput
+        client?.overrideKeyboard(withKeyboardNamed: "com.apple.keylayout.ABC")
+        guard let badge = zy_session_activate(session, client?.bundleIdentifier() ?? "")?.pointee.badge.map({ String(cString: $0) }) else { return }
+        // 剛切過來時 app 還不知道游標在哪裡，稍後再問
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            guard let self, let client = self.client() else { return }
+            ModeBadge.shared.show(badge, near: self.caretRect(client))
+        }
     }
 
     override func deactivateServer(_ sender: Any!) {

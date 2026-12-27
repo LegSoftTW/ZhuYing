@@ -28,7 +28,7 @@ pub struct ModeButton {
 
 impl ModeButton {
     pub fn new(service: ComObject<TextService>) -> ModeButton {
-        let english = engine().is_some_and(|e| e.english_only());
+        let english = engine().is_some_and(|e| e.english_only(""));
         ModeButton { service: Sta(service), sink: Sta(RefCell::new(None)), english: AtomicBool::new(english) }
     }
 

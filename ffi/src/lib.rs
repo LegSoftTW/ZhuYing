@@ -108,8 +108,8 @@ pub unsafe extern "C" fn zy_engine_clear_memory(engine: *mut ZYEngine) {
 /// # Safety
 /// `engine` 必須來自 `zy_engine_open`。
 #[no_mangle]
-pub unsafe extern "C" fn zy_engine_set_english_only(engine: *mut ZYEngine, english: bool) {
-    guard((), || (*engine).0.set_english_only(english))
+pub unsafe extern "C" fn zy_engine_reset_english_only(engine: *mut ZYEngine) {
+    guard((), || (*engine).0.reset_english_only())
 }
 
 /// # Safety
@@ -152,10 +152,13 @@ pub unsafe extern "C" fn zy_session_set_options(session: *mut ZYSession, suggest
 }
 
 /// # Safety
-/// `session` 必須來自 `zy_session_new`。
+/// `session` 必須來自 `zy_session_new`；`app` 必須是 NUL 結尾的字串或 NULL。
 #[no_mangle]
-pub unsafe extern "C" fn zy_session_activate(session: *mut ZYSession) {
-    guard((), || (*session).session.activate())
+pub unsafe extern "C" fn zy_session_activate(session: *mut ZYSession, app: *const c_char) -> *const ZYUpdate {
+    let session = &mut *session;
+    let app = if app.is_null() { EMPTY } else { CStr::from_ptr(app) }.to_string_lossy();
+    let update = guard(None, || session.session.activate(&app));
+    session.publish_some(update)
 }
 
 /// # Safety

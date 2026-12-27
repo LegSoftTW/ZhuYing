@@ -121,6 +121,8 @@ enum Action {
 /// 一個輸入對象（一個 app 的文字欄位）的按鍵流程。
 pub struct Session {
     engine: Arc<Engine>,
+    /// 輸入對象所屬的 app，英數模式每個 app 各自記住；不分 app 的外殼是空字串。
+    app: String,
     composer: Composer,
     candidates: Vec<Candidate>,
     selected: usize,
@@ -135,6 +137,7 @@ impl Session {
         Session {
             composer: Composer::new(engine.clone()),
             engine,
+            app: String::new(),
             candidates: vec![],
             selected: 0,
             options: Options { suggestions: true, shift_toggles_english: true },
@@ -153,10 +156,15 @@ impl Session {
     }
 
     /// 輸入對象取得焦點：游標可能已經在別處，前文不再可靠。
-    pub fn activate(&mut self) {
+    /// 這個 app 停在跟上一個 app 不同的模式時，回傳要顯示的提示。
+    pub fn activate(&mut self, app: &str) -> Option<Update> {
         self.engine.memory().refresh();
         self.recent.clear();
         self.prediction = None;
+        self.app = app.to_string();
+        let english = self.english_only();
+        let shown = std::mem::replace(&mut self.engine.shared().shown_english, english);
+        (shown != english).then(|| Update { badge: Some(mode_badge(english)), ..Update::default() })
     }
 
     /// 用滑鼠點候選窗這一頁的第幾個。
@@ -282,13 +290,10 @@ impl Session {
             return None;
         }
         let mut update = self.commit();
-        let english = {
-            let mut shared = self.engine.shared();
-            shared.english_only = !shared.english_only;
-            shared.english_only
-        };
+        let english = !self.english_only();
+        self.engine.set_english_only(&self.app, english);
         self.recent.clear();
-        update.badge = Some(if english { "A" } else { "注" });
+        update.badge = Some(mode_badge(english));
         Some(update)
     }
 
@@ -301,7 +306,7 @@ impl Session {
     }
 
     fn english_only(&self) -> bool {
-        self.engine.shared().english_only
+        self.engine.english_only(&self.app)
     }
 
     fn decide(&self, event: &KeyEvent) -> Action {
@@ -426,6 +431,15 @@ impl Session {
     }
 }
 
+/// 切換模式時短暫顯示的字。
+fn mode_badge(english: bool) -> &'static str {
+    if english {
+        "A"
+    } else {
+        "注"
+    }
+}
+
 /// 組字區有內容時的編輯鍵。
 fn edit_for(code: KeyCode) -> Option<Edit> {
     Some(match code {
@@ -444,13 +458,33 @@ fn edit_for(code: KeyCode) -> Option<Edit> {
 }
 
 impl Engine {
-    /// 英數模式：按鍵全部原樣輸出。
-    pub fn english_only(&self) -> bool {
-        self.shared().english_only
+    /// 這個 app 是不是在英數模式：按鍵全部原樣輸出。
+    pub fn english_only(&self, app: &str) -> bool {
+        self.shared().english_apps.contains(app)
     }
 
-    pub fn set_english_only(&self, english: bool) {
-        self.shared().english_only = english;
+    /// 切換這個 app 的模式；有名字的 app 會記到下次。
+    pub fn set_english_only(&self, app: &str, english: bool) {
+        {
+            let mut shared = self.shared();
+            shared.shown_english = english;
+            if english {
+                shared.english_apps.insert(app.to_string());
+            } else {
+                shared.english_apps.remove(app);
+            }
+        }
+        if !app.is_empty() {
+            self.memory().record_mode(app, english);
+        }
+    }
+
+    /// 所有 app 都回到自動判斷。
+    pub fn reset_english_only(&self) {
+        let apps = std::mem::take(&mut self.shared().english_apps);
+        for app in apps {
+            self.set_english_only(&app, false);
+        }
     }
 
     /// 按了滑鼠或其他修飾鍵：這次按 Shift 不算單獨短按。

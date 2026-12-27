@@ -132,8 +132,10 @@ pub(crate) const TUNING: Tuning = Tuning {
 /// 同一個程序裡所有輸入對象共用的狀態。
 #[derive(Default)]
 pub(crate) struct Shared {
-    /// 英數模式：按鍵全部原樣輸出。
-    pub english_only: bool,
+    /// 目前是英數模式（按鍵全部原樣輸出）的 app；不分 app 的外殼用空字串。
+    pub english_apps: HashSet<String>,
+    /// 最近取得焦點的 app 是不是英數模式，換到不同模式的 app 時要提示。
+    pub shown_english: bool,
     /// 單獨按下 Shift 的時間（秒）。
     pub shift_down_at: Option<f64>,
 }
@@ -283,7 +285,8 @@ impl Edges<'_> {
 
 impl Engine {
     pub fn new(data: Arc<Data>, memory: UserMemory) -> Engine {
-        Engine { data, memory: Mutex::new(memory), shared: Mutex::default(), predictor: RwLock::new(None) }
+        let shared = Shared { english_apps: memory.english_apps().clone(), ..Shared::default() };
+        Engine { data, memory: Mutex::new(memory), shared: Mutex::new(shared), predictor: RwLock::new(None) }
     }
 
     /// `data`：詞庫檔；`memory`：學習記錄檔。
