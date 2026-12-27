@@ -16,7 +16,7 @@ fn typist(context: Option<Language>) -> Typist {
 #[test]
 fn english_words() {
     let english = source("english.txt");
-    let words: Vec<&str> = english.lines().filter(|l| !l.starts_with('#')).take(5000).filter_map(|l| l.split(' ').next()).collect();
+    let words = top_words(&english, 5000);
     for context in CONTEXTS {
         let mut wrong = vec![];
         for word in &words {
@@ -31,10 +31,12 @@ fn english_words() {
     }
 }
 
-#[test]
-fn chinese_phrases() {
-    // 常用多音節詞（每個讀音取最高分的詞）
-    let lexicon = source("lexicon.txt");
+fn top_words(lines: &str, count: usize) -> Vec<&str> {
+    lines.lines().filter(|l| !l.starts_with('#')).take(count).filter_map(|l| l.split(' ').next()).collect()
+}
+
+/// 常用多音節詞（每個讀音取最高分的詞）：文字、讀音、分數。
+fn common_phrases(lexicon: &str, count: usize) -> Vec<(&str, &str, f64)> {
     let mut seen = HashSet::new();
     let mut phrases: Vec<(&str, &str, f64)> = lexicon
         .lines()
@@ -45,7 +47,14 @@ fn chinese_phrases() {
         })
         .collect();
     phrases.sort_by(|a, b| b.2.total_cmp(&a.2));
-    phrases.truncate(3000);
+    phrases.truncate(count);
+    phrases
+}
+
+#[test]
+fn chinese_phrases() {
+    let lexicon = source("lexicon.txt");
+    let phrases = common_phrases(&lexicon, 3000);
 
     for context in CONTEXTS {
         let mut not_chinese = vec![];
@@ -93,4 +102,74 @@ fn chinese_sentences() {
     for (text, reading) in sentences {
         assert_eq!(Typist::new().typed(&dachen(reading)).display(), text);
     }
+}
+
+/// 把第 `at` 個鍵換成同一排左邊或右邊的鍵。
+fn mistype(keys: &str, at: usize, right: bool) -> Option<String> {
+    let mut chars: Vec<char> = keys.chars().collect();
+    let row: Vec<char> = ["1234567890-", "qwertyuiop", "asdfghjkl;", "zxcvbnm,./"].iter().find(|r| r.contains(chars[at]))?.chars().collect();
+    let index = row.iter().position(|&c| c == chars[at])?;
+    chars[at] = *row.get(if right { index + 1 } else { index.checked_sub(1)? })?;
+    Some(chars.into_iter().collect())
+}
+
+#[test]
+fn corrects_typos() {
+    // 常用詞夾在句子裡（我…嗎），其中一鍵按到隔壁，或相鄰兩鍵按反
+    let lexicon = source("lexicon.txt");
+    let (mut fixed, mut wrong, mut missed) = (0, vec![], vec![]);
+    for (n, &(_, reading, _)) in common_phrases(&lexicon, 1000).iter().enumerate() {
+        let keys = dachen(reading);
+        let at = n * 7 % (keys.len() - 1);
+        let typo = if n % 3 == 0 {
+            let mut chars: Vec<char> = keys.chars().collect();
+            chars.swap(at, at + 1);
+            Some(chars.into_iter().collect())
+        } else {
+            mistype(&keys, at, n % 2 == 0)
+        };
+        let Some(typo) = typo.filter(|typo| *typo != keys) else { continue };
+        let want = Typist::new().typed(&format!("ji3{keys}a87")).display();
+        let mut t = Typist::new().typed(&format!("ji3{typo}a87"));
+        // 打錯的鍵剛好也拼得出別的字、或英文已經送出的，本來就看不出來
+        if !t.committed.is_empty() || t.composer.segments().iter().all(|s| s.language == Some(Language::Zh)) {
+            continue;
+        }
+        let shown = t.display();
+        if !t.composer.accept_correction() {
+            missed.push(format!("{typo}：{shown}"));
+        } else if t.display() == want {
+            fixed += 1;
+        } else {
+            wrong.push(format!("{typo}：{shown}→{}（要 {want}）", t.display()));
+        }
+    }
+    let total = (fixed + wrong.len() + missed.len()) as f64;
+    println!("打錯一鍵 {total} 次：修對 {:.1}%，修錯 {:?}，沒提 {:?}", fixed as f64 / total * 100.0, wrong, &missed[..missed.len().min(40)]);
+    assert!(total > 300.0 && fixed as f64 / total > 0.85);
+    assert!((wrong.len() as f64) / total < 0.03);
+}
+
+#[test]
+fn no_corrections_for_correct_typing() {
+    // 照常打字時，每按一鍵都不該跳出修正
+    let (lexicon, english) = (source("lexicon.txt"), source("english.txt"));
+    let mut texts: Vec<String> = common_phrases(&lexicon, 1000).iter().map(|p| dachen(p.1)).collect();
+    texts.extend(top_words(&english, 2000).iter().map(|w| format!("{w} ")));
+    // 英文字、數字夾在中文裡
+    texts.extend(top_words(&english, 300).iter().filter(|w| w.len() > 1).map(|w| format!("ji3m/4{w}2k7")));
+    for n in ["1", "3", "5", "10", "2026"] {
+        texts.extend(common_phrases(&lexicon, 150).iter().map(|p| format!("ji3u.3{n}{}", dachen(p.1))));
+    }
+    let mut alarms = vec![];
+    for text in &texts {
+        let mut t = Typist::new();
+        for (i, c) in text.char_indices() {
+            t.type_keys(&text[i..i + c.len_utf8()]);
+            if let Some(correction) = t.composer.correction() {
+                alarms.push(format!("{}：{}→{}", &text[..i + c.len_utf8()], t.display(), correction.text));
+            }
+        }
+    }
+    assert!(alarms.is_empty(), "{alarms:?}");
 }

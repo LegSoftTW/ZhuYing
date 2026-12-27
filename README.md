@@ -1,6 +1,6 @@
 # 注英
 
-不用切換中／英的 macOS 輸入法：大千注音＋英文。直接打字，能拼成注音就出中文，是英文字就出英文；按著 Shift 打的字一律是英文。打到一半，游標下方的小氣泡會推薦補完的詞，按 Tab 接受。
+不用切換中／英的 macOS 輸入法：大千注音＋英文。直接打字，能拼成注音就出中文，是英文字就出英文；按著 Shift 打的字一律是英文。打到一半，游標下方的小氣泡會推薦補完的詞；按錯一個鍵湊不成字時，氣泡會改提修正。按 Tab 接受。
 
 A macOS input method that mixes Zhuyin (Bopomofo, Dachen layout) and English without switching modes: it decides per word whether you are typing Chinese or English.
 
@@ -37,7 +37,7 @@ powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
 | Enter | 送出組字區 |
 | ↓ | 開候選窗（第一個是另一種語言的解讀，如「因」↔ up；第 8、9 個是原樣按鍵與注音，如 `2. `、ㄉㄡ），1–9 選字，↑↓ 移動、←→ 翻頁、Enter 確認、Esc 關閉；選完游標自動移到下一個字，選過的按鍵下次直接照選過的輸出；符號可換半形／全形與相近符號，數字可換全形或中文數字（`2026` → ２０２６、二〇二六） |
 | 數字鍵盤 | 一律輸出數字與符號 |
-| Tab | 接受游標下方氣泡推薦的詞（`inte` → international、人工 → 人工智慧） |
+| Tab | 接受游標下方氣泡推薦的詞（`inte` → international、人工 → 人工智慧），或打錯鍵的修正（`su3cl2` 你cl2 → 你好、`helko` → hello） |
 | ←→ / Backspace / Esc | 移動游標／刪除／清空組字區 |
 
 ### 輸入法選單
@@ -46,11 +46,15 @@ powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
 
 | 項目 | 說明 |
 |---|---|
-| 推薦詞 | 組字時顯示灰色推薦詞，按 Tab 補完（預設開） |
+| 推薦詞 | 組字時在氣泡顯示推薦詞與打錯鍵的修正，按 Tab 接受（預設開） |
 | 短按 Shift 切換英數 | 預設開；常誤切可以關掉 |
 | 清除學習記錄… | 清掉選過的字與中英判斷 |
 | 自動檢查更新 | 每天檢查一次新版（預設開） |
 | 檢查更新… | 立刻檢查新版 |
+
+### 打錯鍵的修正
+
+組字區裡出現湊不成字詞的英數字（例如「你好」的三聲按成隔壁的 2，變成「你cl2」）時，注英會試著把附近一個鍵換成鍵盤上相鄰的鍵，或把相鄰兩鍵對調；換了之後整段變成通順的中文，或變成常用的英文字，就在氣泡提出來，按 Tab 套用，不理它就照原樣。按著 Shift 打的字、從候選窗選定的字不會被改。
 
 ## 隱私
 

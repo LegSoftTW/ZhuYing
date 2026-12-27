@@ -1,8 +1,9 @@
 use std::ops::Range;
 use std::sync::Arc;
 
+use crate::correct;
 use crate::engine::{backtick_symbol, raw_text, Analysis, Engine, Filter, TUNING};
-use crate::model::{Candidate, Key, Kind, Language, Segment, Suggestion};
+use crate::model::{Candidate, Correction, Key, Kind, Language, Segment, Suggestion};
 use crate::syllable;
 
 /// 組字區狀態：原始按鍵、游標、使用者選定的段落，以及目前的最佳判斷。
@@ -11,9 +12,11 @@ pub struct Composer {
     /// 游標位置（按鍵索引）。
     cursor: usize,
     segments: Vec<Segment>,
+    /// 目前這個切法的總分。
+    score: f64,
     /// 前一次送出的文字是中文還是英文，作為判斷的前文。
     pub context: Option<Language>,
-    /// 關掉時不提供補完推薦。
+    /// 關掉時不提供補完推薦與修正。
     pub suggests_completions: bool,
     pins: Vec<Segment>,
     analysis: Analysis,
@@ -31,7 +34,7 @@ fn overlaps(a: &Range<usize>, b: &Range<usize>) -> bool {
 impl Composer {
     pub fn new(engine: Arc<Engine>) -> Composer {
         let analysis = engine.analyze(&[], &[]);
-        Composer { keys: vec![], cursor: 0, segments: vec![], context: None, suggests_completions: true, pins: vec![], analysis, engine }
+        Composer { keys: vec![], cursor: 0, segments: vec![], score: 0.0, context: None, suggests_completions: true, pins: vec![], analysis, engine }
     }
 
     pub fn keys(&self) -> &[Key] {
@@ -136,7 +139,7 @@ impl Composer {
 
     fn update(&mut self) {
         self.analysis = self.engine.analyze(&self.keys, &self.pins);
-        self.segments = self.engine.best_path(&self.analysis, self.context, Filter::None).map(|p| p.0).unwrap_or_default();
+        (self.segments, self.score) = self.engine.best_path(&self.analysis, self.context, Filter::None).unwrap_or_default();
     }
 
     // MARK: 顯示
@@ -360,6 +363,93 @@ impl Composer {
             });
         }
         None
+    }
+
+    // MARK: 修正
+
+    /// 組字區裡有湊不成字詞的段落時，找出只改附近一鍵（換成鍵盤上的鄰鍵，或相鄰兩鍵對調）
+    /// 就讓它變通順的打法；有好幾種就取分數最高的。從最靠近游標的那一處找起。
+    pub fn correction(&self) -> Option<Correction> {
+        if !self.suggests_completions || self.cursor != self.keys.len() {
+            return None;
+        }
+        let garbled = self.engine.garbled(&self.keys, &self.segments, false);
+        let mut end = self.segments.len();
+        while let Some(last) = garbled[..end].iter().rposition(|&g| g) {
+            let first = garbled[..last].iter().rposition(|&g| !g).map_or(0, |i| i + 1);
+            if let Some(correction) = self.correct(&self.segments[first..=last]) {
+                return Some(correction);
+            }
+            end = first;
+        }
+        None
+    }
+
+    pub fn accept_correction(&mut self) -> bool {
+        let Some(correction) = self.correction() else { return false };
+        self.keys = correction.keys;
+        self.cursor = self.keys.len();
+        self.update();
+        true
+    }
+
+    /// `cluster`：連續幾段湊不成字詞的段落。
+    fn correct(&self, cluster: &[Segment]) -> Option<Correction> {
+        let range = cluster.first()?.range.start..cluster.last()?.range.end;
+        let window = range.start.saturating_sub(TUNING.correct_reach)..(range.end + TUNING.correct_reach).min(self.keys.len());
+        let mut best: Option<(f64, Vec<Key>, Vec<Segment>)> = None;
+        for (keys, touched) in correct::variants(&self.keys, window.clone()) {
+            // 使用者從候選窗選定的段落不動
+            if self.pins.iter().any(|pin| overlaps(&pin.range, &touched)) {
+                continue;
+            }
+            let analysis = self.engine.analyze(&keys, &self.pins);
+            let Some((segments, score)) = self.engine.best_path(&analysis, self.context, Filter::None) else { continue };
+            if score <= self.score || best.as_ref().is_some_and(|b| score <= b.0) {
+                continue;
+            }
+            // 改到的那一段當成已經打完來檢查，其他的照平常
+            let (strict, usual) = (self.engine.garbled(&keys, &segments, true), self.engine.garbled(&keys, &segments, false));
+            let garbled = |i: usize| if overlaps(&segments[i].range, &touched) { strict[i] } else { usual[i] };
+            if (0..segments.len()).any(|i| garbled(i) && overlaps(&segments[i].range, &window)) || !self.repairs(cluster, &touched, &segments, score - self.score) {
+                continue;
+            }
+            best = Some((score, keys, segments));
+        }
+        let (_, keys, segments) = best?;
+        // 氣泡只顯示跟原本不一樣的那一段
+        let same = |(a, b): &(&Segment, &Segment)| a.range == b.range && a.text == b.text;
+        let head = segments.iter().zip(&self.segments).take_while(same).count();
+        let tail = segments[head..].iter().rev().zip(self.segments[head..].iter().rev()).take_while(same).count();
+        let text: String = segments[head..segments.len() - tail].iter().map(|s| s.text.as_str()).collect();
+        Some(Correction { text, keys })
+    }
+
+    /// 改過的打法（切成 `segments`）算不算把 `cluster` 修好了。`touched`：這次改到的按鍵；`gain`：分數比原本高多少。
+    /// - 原本湊不成字詞的與改到的按鍵都變成中文，分數高出一截，而且有兩個字以上的詞，
+    ///   或緊鄰著其他中文（單一個字太容易碰巧湊出來）；
+    /// - 字典外的英文字變成常用的英文字。
+    fn repairs(&self, cluster: &[Segment], touched: &Range<usize>, segments: &[Segment], gain: f64) -> bool {
+        let (Some(head), Some(tail)) = (cluster.first(), cluster.last()) else { return false };
+        let span = head.range.start.min(touched.start)..tail.range.end.max(touched.end);
+        let Some(first) = segments.iter().position(|s| overlaps(&s.range, &span)) else { return false };
+        let last = segments.iter().rposition(|s| overlaps(&s.range, &span)).unwrap_or(first);
+        let covering = &segments[first..=last];
+        let chinese = |s: &Segment| s.language == Some(Language::Zh);
+        if covering.iter().all(chinese) {
+            // 改到的鍵要落在打完的字裡，不能只是變成還沒打聲調的注音
+            let complete = !covering.iter().any(|s| s.is_pending() && overlaps(&s.range, touched));
+            let phrase = covering.iter().any(|s| s.reading.as_ref().is_some_and(|r| r.contains('-')));
+            let before = first.checked_sub(1).map_or(self.context == Some(Language::Zh), |p| chinese(&segments[p]));
+            return complete && gain >= TUNING.correct_margin && (phrase || before || segments.get(last + 1).is_some_and(chinese));
+        }
+        let ([old], [new]) = (cluster, covering) else { return false };
+        old.kind == Kind::Unknown
+            && old.language == Some(Language::En)
+            && new.kind == Kind::Word
+            && new.range == old.range
+            && new.text.trim_end().len() >= TUNING.correct_min_letters
+            && self.engine.data.word_score(new.text.trim_end()).is_some_and(|score| score >= TUNING.correct_min_word)
     }
 
     // MARK: 送出

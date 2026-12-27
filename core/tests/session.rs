@@ -84,13 +84,22 @@ fn shifted_symbol_without_composition() {
     assert_eq!(committed, "?");
     assert_eq!(marked(&update), Some("ㄋㄧ"));
     press(&mut s, KeyCode::Escape);
-    // 前文是中文時是全形；Enter 送出符號後照樣交給 app（例如送出訊息）
+    // 前文是中文時是全形；標示著的符號跟組字時一樣，Enter 只送出符號，不交給 app
     type_keys(&mut s, "su3");
     press(&mut s, KeyCode::Enter);
     assert_eq!(marked(&s.handle_key(&event('?'))), Some("？"));
     let update = press(&mut s, KeyCode::Enter);
-    assert!(!update.handled);
+    assert!(update.handled && update.marked.is_none());
     assert_eq!(update.commit, "？");
+    // 再按一次 Enter 才交給 app
+    assert!(!press(&mut s, KeyCode::Enter).handled);
+    // Backspace 刪掉、Esc 清掉標示著的符號，不送出
+    s.handle_key(&event('?'));
+    let update = press(&mut s, KeyCode::Backspace);
+    assert!(update.handled && update.commit.is_empty() && s.composer().is_empty());
+    s.handle_key(&event('?'));
+    let update = press(&mut s, KeyCode::Escape);
+    assert!(update.handled && update.commit.is_empty() && s.composer().is_empty());
 }
 
 #[test]
@@ -185,6 +194,26 @@ fn tab_accepts_suggestion() {
     let mut s = session();
     s.set_options(Options { suggestions: false, shift_toggles_english: true });
     assert!(type_keys(&mut s, "inte").1.suggestion.is_none());
+}
+
+#[test]
+fn tab_accepts_correction() {
+    let mut s = session();
+    // 好嗎的三聲按成隔壁的 2
+    let (_, update) = type_keys(&mut s, "su3cl2a87");
+    assert_eq!(marked(&update), Some("你cl2a87"));
+    assert_eq!(update.suggestion.as_deref(), Some("好嗎"));
+    let update = press(&mut s, KeyCode::Tab);
+    assert!(update.handled);
+    assert_eq!(marked(&update), Some("你好嗎"));
+    assert_eq!(press(&mut s, KeyCode::Enter).commit, "你好嗎");
+    // 修好之後，Tab 照常接受補完
+    let (_, update) = type_keys(&mut s, &dachen("ㄖㄣˊ ㄍㄨㄥ"));
+    assert_eq!(update.suggestion.as_deref(), Some("人工智慧"));
+    // 關掉推薦詞就不提修正
+    let mut s = session();
+    s.set_options(Options { suggestions: false, shift_toggles_english: true });
+    assert!(type_keys(&mut s, "su3cl2").1.suggestion.is_none());
 }
 
 #[test]
