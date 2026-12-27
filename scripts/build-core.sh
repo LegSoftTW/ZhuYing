@@ -23,4 +23,4 @@ lipo -create $libs -output "$LIB_DIR/libzhuying.a"
 
 # 詞庫編譯器要在這台機器上跑，不能沿用 Xcode 給目標 app 的環境
 env -u SDKROOT -u MACOSX_DEPLOYMENT_TARGET cargo run --quiet --release -p zhuying-core --bin datagen -- \
-  data/lexicon.txt data/english.txt "$DATA_DIR/zhuying.dat"
+  data/lexicon.txt data/bigrams.txt data/english.txt "$DATA_DIR/zhuying.dat"

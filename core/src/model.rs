@@ -2,6 +2,8 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
+use crate::data::word_code;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Language {
@@ -78,9 +80,22 @@ pub struct Segment {
     /// 中文詞的讀音，音節以 - 連接。
     pub reading: Option<String>,
     pub(crate) score: f64,
+    /// 查前後詞搭配用的代碼；中文詞與數字以外是 0。
+    pub(crate) code: u32,
 }
 
 impl Segment {
+    /// 使用者從候選窗選定，或接受推薦的段落。
+    pub(crate) fn pinned(range: Range<usize>, text: String, language: Option<Language>, reading: Option<String>, score: f64) -> Segment {
+        let code = if language == Some(Language::Zh) { word_code(&text) } else { 0 };
+        Segment { range, text, language, kind: Kind::Pinned, reading, score, code }
+    }
+
+    /// 打完的中文字詞（不含還沒打聲調的注音、選成注音符號的）。
+    pub(crate) fn is_chinese_text(&self) -> bool {
+        self.language == Some(Language::Zh) && self.reading.is_some()
+    }
+
     pub(crate) fn is_pending(&self) -> bool {
         self.kind == Kind::Bopomofo
     }

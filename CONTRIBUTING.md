@@ -27,4 +27,4 @@
 
 ## 詞庫
 
-`data/` 的 `lexicon.txt` 與 `english.txt` 由 `./scripts/build-data.sh` 產生，不要手動編輯。要調整來源或換算方式，請改 `scripts/build-data.py` 後重新產生。
+缺的新詞加在 `data/extra-words.txt`。`data/` 的 `lexicon.txt`、`bigrams.txt` 與 `english.txt` 由 `./scripts/build-data.sh` 產生，不要手動編輯；要調整來源或換算方式，請改 `scripts/build-data.py`（詞庫來源）或 `scripts/build-context.py`（詞頻與前後詞搭配）後重新產生。

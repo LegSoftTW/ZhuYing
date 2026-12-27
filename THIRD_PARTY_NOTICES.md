@@ -5,8 +5,18 @@
 ## McBopomofo 小麥注音詞庫
 
 - 檔案：`data/lexicon.txt`
-- 來源：[openvanilla/McBopomofo](https://github.com/openvanilla/McBopomofo) 的 `Source/Data`（commit `77dd797`），由 `scripts/build-data.py` 依小麥注音相同的方式換算詞頻
+- 來源：[openvanilla/McBopomofo](https://github.com/openvanilla/McBopomofo) 的 `Source/Data`（commit `77dd797`），由 `scripts/build-data.py` 依小麥注音相同的方式換算詞頻，再由 `scripts/build-context.py` 依下列語料調整
 - 授權：MIT，全文見 [`LICENSE-McBopomofo.txt`](data/LICENSE-McBopomofo.txt)
+
+## 台灣中文語料
+
+- 檔案：`data/lexicon.txt` 的詞頻、`data/bigrams.txt` 的前後詞搭配。只含統計出來的數字，不含原文
+- 由 `scripts/build-context.py` 統計自：
+  - [agentlans/traditional-chinese](https://huggingface.co/datasets/agentlans/traditional-chinese)（ODC-By 1.0）
+  - [openfun/tw-cc-data](https://huggingface.co/datasets/openfun/tw-cc-data) 的議會逐字稿（CC BY 4.0）
+  - [aigrant/taiwan-legislator-transcript](https://huggingface.co/datasets/aigrant/taiwan-legislator-transcript) 的立法院逐字稿（Apache 2.0）
+  - [Common Voice](https://commonvoice.mozilla.org) 台灣華語的句子（CC0）
+  - [Tatoeba](https://tatoeba.org) 的中文句子（CC BY 2.0 FR）
 
 ## wordfreq 英文字頻
 

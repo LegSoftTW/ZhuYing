@@ -1,4 +1,4 @@
-//! 把文字詞庫（data/lexicon.txt、data/english.txt）編成 [`crate::data`] 的二進位格式。
+//! 把文字詞庫（data/lexicon.txt、data/bigrams.txt、data/english.txt）編成 [`crate::data`] 的二進位格式。
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -110,6 +110,32 @@ fn compile_lexicon(text: &str) -> Result<Lexicon, String> {
     Ok(out)
 }
 
+/// 每行是前一個詞，後面接著「下一個詞:加分 × 100」。
+fn compile_context(text: &str) -> Result<(Vec<u8>, Vec<u8>), String> {
+    let mut pairs: BTreeMap<u32, u8> = BTreeMap::new();
+    for line in text.lines().filter(|l| !l.starts_with("//") && !l.is_empty()) {
+        let mut parts = line.split(' ');
+        let before = word_code(parts.next().unwrap_or_default());
+        for part in parts {
+            let bad = || format!("bigrams 格式不符：{part}");
+            let (after, gain) = part.rsplit_once(':').ok_or_else(bad)?;
+            let gain: f64 = gain.parse().map_err(|_| bad())?;
+            let value = (gain / 100.0 * CTX_SCALE).round().clamp(0.0, 255.0) as u8;
+            pairs.entry(pair_code(before, word_code(after))).and_modify(|v| *v = value.max(*v)).or_insert(value);
+        }
+    }
+    let (mut index, mut out) = (vec![], vec![]);
+    let mut entries = pairs.iter().peekable();
+    for bucket in 0..=1u32 << 16 {
+        index.extend_from_slice(&(out.len() as u32 / 3).to_le_bytes());
+        while let Some((code, value)) = entries.next_if(|(code, _)| *code >> 16 == bucket) {
+            out.extend_from_slice(&(*code as u16).to_le_bytes());
+            out.push(*value);
+        }
+    }
+    Ok((index, out))
+}
+
 struct English {
     index: Vec<u8>,
     words: Vec<u8>,
@@ -187,9 +213,10 @@ fn compile_english(text: &str) -> Result<English, String> {
     Ok(out)
 }
 
-/// 兩份文字詞庫 → 詞庫檔的內容。
-pub fn compile(lexicon: &str, english: &str) -> Result<Vec<u8>, String> {
+/// 文字詞庫 → 詞庫檔的內容。
+pub fn compile(lexicon: &str, bigrams: &str, english: &str) -> Result<Vec<u8>, String> {
     let lexicon = compile_lexicon(lexicon)?;
+    let (context_index, context_pairs) = compile_context(bigrams)?;
     let english = compile_english(english)?;
     let mut sections: [Vec<u8>; SECTIONS] = Default::default();
     sections[LEX_INDEX] = lexicon.index;
@@ -202,6 +229,8 @@ pub fn compile(lexicon: &str, english: &str) -> Result<Vec<u8>, String> {
     sections[ENG_WORDS] = english.words;
     sections[ENG_ZIPF] = english.zipf;
     sections[ENG_SHORT] = english.short;
+    sections[CTX_INDEX] = context_index;
+    sections[CTX_PAIRS] = context_pairs;
 
     let mut out = MAGIC.to_vec();
     let mut offset = 4 + SECTIONS * 8;

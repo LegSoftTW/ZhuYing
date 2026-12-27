@@ -6,6 +6,7 @@
 //!   詞的字數一定等於音節數；字與分數另有對照表，分數存 −log10 機率 × 10000。
 //! - 注音前綴 → 以此開頭的常用字最高分。
 //! - 可補完的詞（三個字以上）依文字排序，用來找「以某些字開頭的最常用詞」。
+//! - 前後詞搭配：前後兩個詞的雜湊值 → 加分。高 16 位元查索引，低 16 位元與加分（× 50）依序排在一起。
 //! - 英文字：依字母排序，每 [`ENG_BLOCK`] 個字一塊，塊內只存跟前一個字不同的結尾；
 //!   記的是字頻名次，名次 → Zipf 頻率另有對照表。
 
@@ -15,8 +16,8 @@ use std::path::Path;
 
 use crate::syllable::Syl;
 
-pub(crate) const MAGIC: &[u8; 4] = b"ZYD1";
-pub(crate) const SECTIONS: usize = 10;
+pub(crate) const MAGIC: &[u8; 4] = b"ZYD2";
+pub(crate) const SECTIONS: usize = 12;
 pub(crate) const LEX_INDEX: usize = 0;
 pub(crate) const LEX_GROUPS: usize = 1;
 pub(crate) const LEX_CHARS: usize = 2;
@@ -27,6 +28,12 @@ pub(crate) const ENG_INDEX: usize = 6;
 pub(crate) const ENG_WORDS: usize = 7;
 pub(crate) const ENG_ZIPF: usize = 8;
 pub(crate) const ENG_SHORT: usize = 9;
+pub(crate) const CTX_INDEX: usize = 10;
+pub(crate) const CTX_PAIRS: usize = 11;
+/// 前後詞加分的刻度。
+pub(crate) const CTX_SCALE: f64 = 50.0;
+/// 搭配表裡代表任何數字的「詞」。
+pub(crate) const NUMBER_WORD: &str = "#";
 pub(crate) const LEX_BLOCK: usize = 8;
 pub(crate) const ENG_BLOCK: usize = 16;
 pub(crate) const SCORE_SCALE: f64 = 10000.0;
@@ -65,6 +72,22 @@ pub(crate) struct Completion {
     /// 每個字的讀音。
     pub readings: Vec<Syl>,
     pub score: f64,
+}
+
+/// 詞的雜湊值；0 保留給「不是中文詞或數字」。
+pub(crate) fn word_code(word: &str) -> u32 {
+    let hash = word.bytes().fold(0x811C_9DC5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193));
+    hash.max(1)
+}
+
+pub(crate) fn char_code(c: char) -> u32 {
+    word_code(c.encode_utf8(&mut [0; 4]))
+}
+
+/// 前後兩個詞合起來的雜湊值。
+pub(crate) fn pair_code(before: u32, after: u32) -> u32 {
+    let mixed = ((before as u64) << 32 | after as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    ((mixed ^ (mixed >> 29)).wrapping_mul(0xBF58_476D_1CE4_E5B9) >> 32) as u32
 }
 
 fn u16_at(b: &[u8], i: usize) -> u16 {
@@ -297,6 +320,16 @@ impl Data {
         let (e, group, score) = best?;
         let readings = group.syllables.chunks_exact(2).map(|c| Syl(u16::from_le_bytes([c[0], c[1]]))).collect();
         Some(Completion { text: self.chars(e).collect(), readings, score })
+    }
+
+    /// `before` 後面緊接著 `after` 時的加分；沒有特別常一起出現就是 0。
+    pub(crate) fn context(&self, before: u32, after: u32) -> f64 {
+        let code = pair_code(before, after);
+        let (index, pairs) = (self.section(CTX_INDEX), self.section(CTX_PAIRS));
+        let bucket = (code >> 16) as usize * 4;
+        let range = u32_at(index, bucket) as usize * 3..u32_at(index, bucket + 4) as usize * 3;
+        let low = (code as u16).to_le_bytes();
+        pairs.get(range).and_then(|b| b.chunks_exact(3).find(|p| p[..2] == low)).map_or(0.0, |p| p[2] as f64 / CTX_SCALE)
     }
 
     // MARK: 英文

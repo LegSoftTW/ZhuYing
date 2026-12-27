@@ -35,7 +35,7 @@ powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
 | 短按 Shift | 切換英數模式（按鍵全部原樣輸出），再按一次回到自動判斷；焦點不在輸入文字的地方時不切換 |
 | 空白 | 注音一聲，或結束英文字；明確是英文時直接送出 |
 | Enter | 送出組字區 |
-| ↓ | 開候選窗（第一個是另一種語言的解讀，如「因」↔ up；第 8、9 個是原樣按鍵與注音，如 `2. `、ㄉㄡ），1–9 選字，↑↓ 移動、←→ 翻頁、Enter 確認、Esc 關閉；選完游標自動移到下一個字，選過的按鍵下次直接照選過的輸出；符號可換半形／全形與相近符號，數字可換全形或中文數字（`2026` → ２０２６、二〇二六）；黏在英文後面的字切錯時，多抓或少抓一個鍵的字也列在裡面（`xa87` → 嗎、啊） |
+| ↓ | 開候選窗（第一個是另一種語言的解讀，如「因」↔ up；第 8、9 個是原樣按鍵與注音，如 `2. `、ㄉㄡ），1–9 選字，↑↓ 移動、←→ 翻頁、Enter 確認、Esc 關閉；選完游標自動移到下一個字；符號可換半形／全形與相近符號，數字可換全形或中文數字（`2026` → ２０２６、二〇二六）；黏在英文後面的字切錯時，多抓或少抓一個鍵的字也列在裡面（`xa87` → 嗎、啊） |
 | 數字鍵盤 | 一律輸出數字與符號 |
 | Tab | 接受游標下方氣泡推薦的詞（`inte` → international、人工 → 人工智慧），或打錯鍵的修正（`su3cl2` 你cl2 → 你好、`helko` → hello） |
 | ←→ / Backspace / Esc | 移動游標／刪除／清空組字區 |
@@ -51,6 +51,14 @@ powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
 | 清除學習記錄… | 清掉選過的字與中英判斷 |
 | 自動檢查更新 | 每天檢查一次新版（預設開） |
 | 檢查更新… | 立刻檢查新版 |
+
+### 選字記憶
+
+送出時記住選過的字，以最近的選擇為準：
+
+- 選過的字詞連同前後的字一起記，同樣的地方直接出現，不太影響其他句子。
+- 連續選了好幾個單字（例如人名）會合起來記成一個詞。
+- 數字鍵選成中文（`56` → 直），只在前面打的內容一樣時才照選過的。
 
 ### 打錯鍵的修正
 
@@ -84,14 +92,14 @@ rm -rf ~/Library/Input\ Methods/ZhuYing.app ~/Library/Application\ Support/ZhuYi
 ## 架構
 
 - `core/`：判斷核心（Rust，Mac 與 Windows 共用）
-  - `engine.rs`：把按鍵串當成格子圖（中文詞、英文字、數字、標點都是邊），用 Viterbi 找最佳切法。中文詞頻與英文字頻都換成 log10 機率，可以直接比較；中英切換有懲罰，所以會傾向延續前文的語言。
+  - `engine.rs`：把按鍵串當成格子圖（中文詞、英文字、數字、標點都是邊），用 Viterbi 找最佳切法。中文詞頻與英文字頻都換成 log10 機率，可以直接比較；同音字詞由前後詞的搭配決定；中英切換有懲罰，所以會傾向延續前文的語言。
   - `composer.rs`：組字區狀態、游標、候選字、補完推薦、送出時機。
   - `memory.rs`：選字與中英判斷的學習記錄。
   - `session.rs`：把按鍵換成外殼要做的事。
 - `ffi/`：核心的 C 介面。`mac/`：InputMethodKit 外殼、候選窗、推薦氣泡與模式提示。`windows/`：TSF 外殼。
-- `data/`：文字詞庫（中文詞頻、英文字頻），建置時編譯成 `zhuying.dat`。
+- `data/`：文字詞庫（詞頻、前後詞搭配、英文字頻），建置時編譯成 `zhuying.dat`。
 - 測試：`cargo test --release -p zhuying-core -p zhuying-ffi`（含 5000 個英文字、3000 個中文詞的判斷正確率回歸測試）。
-- 重新產生詞庫：`./scripts/build-data.sh`
+- 重新產生詞庫：`./scripts/build-data.sh`；詞庫缺的新詞加在 `data/extra-words.txt`。
 
 參與開發請看 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
@@ -119,4 +127,5 @@ rm -rf ~/Library/Input\ Methods/ZhuYing.app ~/Library/Application\ Support/ZhuYi
 程式碼採 [MIT 授權](LICENSE)。內含的詞庫資料與 Sparkle 另有授權，見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)：
 
 - 中文詞庫取自 [McBopomofo 小麥注音](https://github.com/openvanilla/McBopomofo)（MIT）
+- 詞頻與前後詞搭配由公開的台灣語料統計而來（立法院與議會逐字稿、Common Voice、Tatoeba 等）
 - 英文字頻取自 [wordfreq](https://github.com/rspeer/wordfreq)（資料採 CC BY-SA 4.0）

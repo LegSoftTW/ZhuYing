@@ -70,7 +70,7 @@ try {
     }
 
     Write-Host '編譯詞庫…'
-    cargo run --quiet --release -p zhuying-core --bin datagen -- data\lexicon.txt data\english.txt (Join-Path $build 'zhuying.dat')
+    cargo run --quiet --release -p zhuying-core --bin datagen -- data\lexicon.txt data\bigrams.txt data\english.txt (Join-Path $build 'zhuying.dat')
     if ($LASTEXITCODE -ne 0) { throw '詞庫編譯失敗' }
 
     Write-Host '安裝到' $InstallDir '（需要系統管理員權限）…'

@@ -13,7 +13,7 @@ pub fn source(name: &str) -> String {
 fn data() -> Arc<Data> {
     static DATA: OnceLock<Arc<Data>> = OnceLock::new();
     DATA.get_or_init(|| {
-        let bytes = compile::compile(&source("lexicon.txt"), &source("english.txt")).expect("詞庫編譯失敗");
+        let bytes = compile::compile(&source("lexicon.txt"), &source("bigrams.txt"), &source("english.txt")).expect("詞庫編譯失敗");
         Arc::new(Data::from_vec(bytes).expect("詞庫格式不符"))
     })
     .clone()

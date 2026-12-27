@@ -2,7 +2,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::correct;
-use crate::engine::{backtick_symbol, raw_text, Analysis, Engine, Filter, TUNING};
+use crate::engine::{backtick_symbol, raw_text, Analysis, Depth, Engine, Filter, TUNING};
 use crate::model::{Candidate, Correction, Key, Kind, Language, Segment, Suggestion};
 use crate::syllable;
 
@@ -12,8 +12,6 @@ pub struct Composer {
     /// 游標位置（按鍵索引）。
     cursor: usize,
     segments: Vec<Segment>,
-    /// 目前這個切法的總分。
-    score: f64,
     /// 前一次送出的文字是中文還是英文，作為判斷的前文。
     pub context: Option<Language>,
     /// 關掉時不提供補完推薦與修正。
@@ -33,8 +31,8 @@ fn overlaps(a: &Range<usize>, b: &Range<usize>) -> bool {
 
 impl Composer {
     pub fn new(engine: Arc<Engine>) -> Composer {
-        let analysis = engine.analyze(&[], &[]);
-        Composer { keys: vec![], cursor: 0, segments: vec![], score: 0.0, context: None, suggests_completions: true, pins: vec![], analysis, engine }
+        let analysis = engine.analyze(&[], &[], Depth::Full);
+        Composer { keys: vec![], cursor: 0, segments: vec![], context: None, suggests_completions: true, pins: vec![], analysis, engine }
     }
 
     pub fn keys(&self) -> &[Key] {
@@ -138,8 +136,8 @@ impl Composer {
     }
 
     fn update(&mut self) {
-        self.analysis = self.engine.analyze(&self.keys, &self.pins);
-        (self.segments, self.score) = self.engine.best_path(&self.analysis, self.context, Filter::None).unwrap_or_default();
+        self.analysis = self.engine.analyze(&self.keys, &self.pins, Depth::Full);
+        (self.segments, _) = self.engine.best_path(&self.analysis, self.context, Filter::None).unwrap_or_default();
     }
 
     // MARK: 顯示
@@ -222,6 +220,7 @@ impl Composer {
                 kind: Kind::Phrase,
                 reading: None,
                 score: segment.score,
+                code: 0,
             };
             starts.retain(|&s| s < self.cursor);
         }
@@ -231,23 +230,11 @@ impl Composer {
     pub fn select(&mut self, candidate: &Candidate) {
         let current = self.segment_at_cursor().map(|i| self.segments[i].language);
         self.pins.retain(|pin| !overlaps(&pin.range, &candidate.range));
-        self.pins.push(Segment {
-            range: candidate.range.clone(),
-            text: candidate.text.clone(),
-            // 符號沒有語言，不改變前文的中英判斷
-            language: (!candidate.is_symbol).then_some(candidate.language),
-            kind: Kind::Pinned,
-            reading: candidate.reading.clone(),
-            score: TUNING.pin_score,
-        });
-        {
-            let mut memory = self.engine.memory();
-            if let (Language::Zh, Some(reading)) = (candidate.language, &candidate.reading) {
-                memory.record_phrase(&candidate.text, reading);
-            }
-            if !candidate.is_symbol && current.is_some_and(|language| language != Some(candidate.language)) {
-                memory.record_language(candidate.language, &raw_text(&self.keys[candidate.range.clone()]));
-            }
+        // 符號沒有語言，不改變前文的中英判斷
+        let language = (!candidate.is_symbol).then_some(candidate.language);
+        self.pins.push(Segment::pinned(candidate.range.clone(), candidate.text.clone(), language, candidate.reading.clone(), TUNING.pin_score));
+        if !candidate.is_symbol && current.is_some_and(|language| language != Some(candidate.language)) {
+            self.engine.memory().record_language(candidate.language, &self.keys, candidate.range.clone());
         }
         self.cursor = self.cursor.max(candidate.range.end);
         self.update();
@@ -285,9 +272,6 @@ impl Composer {
         self.keys.extend(&s.keys);
         self.cursor = self.keys.len();
         self.pins.retain(|pin| !overlaps(&pin.range, &s.pin.range));
-        if let (Some(Language::Zh), Some(reading)) = (s.pin.language, &s.pin.reading) {
-            self.engine.memory().record_phrase(&s.pin.text, reading);
-        }
         self.pins.push(s.pin);
         self.update();
     }
@@ -309,7 +293,7 @@ impl Composer {
         let range = last.range.start..self.keys.len() + suffix.len();
         Some(Suggestion {
             keys: suffix.chars().map(|c| Key { ch: c, shifted: c.is_uppercase() }).collect(),
-            pin: Segment { range, text: format!("{typed}{suffix}"), language: Some(Language::En), kind: Kind::Pinned, reading: None, score: TUNING.pin_score },
+            pin: Segment::pinned(range, format!("{typed}{suffix}"), Some(Language::En), None, TUNING.pin_score),
             text: suffix,
         })
     }
@@ -351,14 +335,7 @@ impl Composer {
             let reading = format!("{typed_reading}-{}", syllable::join(rest));
             return Some(Suggestion {
                 text: c.text.chars().skip(length).collect(),
-                pin: Segment {
-                    range: part[0].0..self.keys.len() + new_keys.len(),
-                    text: c.text,
-                    language: Some(Language::Zh),
-                    kind: Kind::Pinned,
-                    reading: Some(reading),
-                    score: TUNING.pin_score,
-                },
+                pin: Segment::pinned(part[0].0..self.keys.len() + new_keys.len(), c.text, Some(Language::Zh), Some(reading), TUNING.pin_score),
                 keys: new_keys,
             });
         }
@@ -374,10 +351,14 @@ impl Composer {
             return None;
         }
         let garbled = self.engine.garbled(&self.keys, &self.segments, false);
+        if !garbled.contains(&true) {
+            return None;
+        }
+        let (_, score) = self.engine.best_path(&self.analysis, self.context, Filter::None)?;
         let mut end = self.segments.len();
         while let Some(last) = garbled[..end].iter().rposition(|&g| g) {
             let first = garbled[..last].iter().rposition(|&g| !g).map_or(0, |i| i + 1);
-            if let Some(correction) = self.correct(&self.segments[first..=last]) {
+            if let Some(correction) = self.correct(&self.segments[first..=last], score) {
                 return Some(correction);
             }
             end = first;
@@ -393,30 +374,31 @@ impl Composer {
         true
     }
 
-    /// `cluster`：連續幾段湊不成字詞的段落。
-    fn correct(&self, cluster: &[Segment]) -> Option<Correction> {
+    /// `cluster`：連續幾段湊不成字詞的段落；`current`：照原樣的分數。
+    fn correct(&self, cluster: &[Segment], current: f64) -> Option<Correction> {
         let range = cluster.first()?.range.start..cluster.last()?.range.end;
         let window = range.start.saturating_sub(TUNING.correct_reach)..(range.end + TUNING.correct_reach).min(self.keys.len());
-        let mut best: Option<(f64, Vec<Key>, Vec<Segment>)> = None;
+        let mut best: Option<(f64, Vec<Key>)> = None;
         for (keys, touched) in correct::variants(&self.keys, window.clone()) {
             // 使用者從候選窗選定的段落不動
             if self.pins.iter().any(|pin| overlaps(&pin.range, &touched)) {
                 continue;
             }
-            let analysis = self.engine.analyze(&keys, &self.pins);
+            let analysis = self.engine.analyze(&keys, &self.pins, Depth::Quick);
             let Some((segments, score)) = self.engine.best_path(&analysis, self.context, Filter::None) else { continue };
-            if score <= self.score || best.as_ref().is_some_and(|b| score <= b.0) {
+            if score <= current || best.as_ref().is_some_and(|b| score <= b.0) {
                 continue;
             }
             // 改到的那一段當成已經打完來檢查，其他的照平常
             let (strict, usual) = (self.engine.garbled(&keys, &segments, true), self.engine.garbled(&keys, &segments, false));
             let garbled = |i: usize| if overlaps(&segments[i].range, &touched) { strict[i] } else { usual[i] };
-            if (0..segments.len()).any(|i| garbled(i) && overlaps(&segments[i].range, &window)) || !self.repairs(cluster, &touched, &segments, score - self.score) {
+            if (0..segments.len()).any(|i| garbled(i) && overlaps(&segments[i].range, &window)) || !self.repairs(cluster, &touched, &segments, score - current) {
                 continue;
             }
-            best = Some((score, keys, segments));
+            best = Some((score, keys));
         }
-        let (_, keys, segments) = best?;
+        let (_, keys) = best?;
+        let (segments, _) = self.engine.best_path(&self.engine.analyze(&keys, &self.pins, Depth::Full), self.context, Filter::None)?;
         // 氣泡只顯示跟原本不一樣的那一段
         let same = |(a, b): &(&Segment, &Segment)| a.range == b.range && a.text == b.text;
         let head = segments.iter().zip(&self.segments).take_while(same).count();
@@ -477,7 +459,8 @@ impl Composer {
         }
         let Some((_, best)) = self.engine.best_path(&self.analysis, self.context, Filter::None) else { return false };
         let Some((_, alternative)) = self.engine.best_path(&self.analysis, self.context, Filter::LastIsChinese) else { return true };
-        best - alternative >= TUNING.ambiguity_margin
+        // 數字後面的空白也可能是一聲（「54 1j4xu3」置之不理），還拼得成中文就先留著
+        best - alternative >= if last.kind == Kind::Number { TUNING.number_margin } else { TUNING.ambiguity_margin }
     }
 
     /// 送出整個組字區；還沒打聲調的注音以原本的按鍵送出。
@@ -494,9 +477,47 @@ impl Composer {
         self.commit(count)
     }
 
+    /// 記住前 `count` 段裡使用者選過的字詞。
+    /// - 連續選了好幾個單字（人名）：合起來當成一個詞；
+    /// - 前後的字一起記，同樣的地方才強力優先，不太影響其他句子；單獨打一個字時另外記。
+    fn learn(&self, count: usize) {
+        let segments = &self.segments[..count];
+        let picked = |s: &Segment| s.kind == Kind::Pinned && s.is_chinese_text();
+        let single = |s: &Segment| picked(s) && s.text.chars().count() == 1;
+        let mut i = 0;
+        while i < segments.len() {
+            let run = segments[i..].iter().take(TUNING.max_phrase_syllables).take_while(|s| single(s)).count().max(1);
+            let part = &segments[i..i + run];
+            i += run;
+            if !picked(&part[0]) {
+                continue;
+            }
+            let text: String = part.iter().map(|s| s.text.as_str()).collect();
+            let readings: Vec<&str> = part.iter().filter_map(|s| s.reading.as_deref()).collect();
+            let reading = readings.join("-");
+            self.engine.memory().record_phrase(&text, &reading);
+            let start = i - run;
+            let before = start.checked_sub(1).and_then(|p| segments.get(p)).filter(|s| s.is_chinese_text()).and_then(|s| s.text.chars().next_back());
+            let after = self.segments.get(i).filter(|s| s.is_chinese_text()).and_then(|s| s.text.chars().next());
+            let known = syllable::parse_reading(&reading).map(|r| self.engine.data.lookup(&r).map(|e| e.text).collect::<Vec<_>>());
+            let mut memory = self.engine.memory();
+            let same_sound: Vec<String> = known.unwrap_or_default().into_iter().chain(memory.chosen(&reading).map(String::from)).filter(|t| *t != text).collect();
+            if let Some(before) = before {
+                memory.record_pair(format!("{before} {text}"), same_sound.iter().map(|t| format!("{before} {t}")).collect());
+            }
+            if let Some(after) = after {
+                memory.record_pair(format!("{text} {after}"), same_sound.iter().map(|t| format!("{t} {after}")).collect());
+            }
+            if self.segments.len() == 1 && single(&part[0]) {
+                memory.record_alone(&text, &reading);
+            }
+        }
+    }
+
     fn commit(&mut self, count: usize) -> String {
         let Some(end) = self.segments[..count].last().map(|s| s.range.end) else { return String::new() };
         let mut text = String::new();
+        self.learn(count);
         {
             let mut memory = self.engine.memory();
             for segment in &self.segments[..count] {

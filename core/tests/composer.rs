@@ -70,7 +70,7 @@ fn misjudged_words_in_memory_do_not_stick() {
     let engine = Arc::new(Engine::new(engine().data.clone(), UserMemory::new(Some(path.clone()))));
     std::fs::remove_file(&path).unwrap();
     let typed = |keys: &str| Typist::with(None, engine.clone()).typed(keys).display();
-    assert_eq!(typed("createxu3"), "create理");
+    assert_eq!(typed("createxu3"), "create裡");
     assert_eq!(typed("slackwj/ "), "slack通");
     assert_eq!(typed("finmindji3"), "finmind我");
 }
@@ -397,18 +397,139 @@ fn leaves_deliberate_text_alone() {
 
 #[test]
 fn learned_language_spares_longer_syllables() {
-    // 選過「87」是啊，不是數字
     let engine = engine();
-    let mut t = Typist::with(None, engine.clone());
-    t.type_keys("87");
-    assert_eq!(t.display(), "87");
+    // 選過「87」是啊
+    let mut t = Typist::with(None, engine.clone()).typed("87");
     t.pick("啊");
     assert_eq!(t.enter(), "啊");
     let typed = |keys: &str| Typist::with(None, engine.clone()).typed(keys).display();
-    assert_eq!(typed("87"), "啊");
     assert_eq!(typed("su387"), "你啊");
     // 嗎、吧、啦的結尾也是 87，不能被拆成「a啊」
     assert_eq!(typed("cl3a87"), "好嗎");
     assert_eq!(typed("187"), "吧");
     assert_eq!(typed("x87"), "啦");
+    // 選過「g4」是中文，也不能把城市拆成「成是」
+    let mut t = Typist::with(None, engine.clone()).typed("g4");
+    t.pick("g4");
+    t.pick("是");
+    t.enter();
+    assert_eq!(typed(&dachen("ㄔㄥˊ ㄕˋ")), "城市");
+}
+
+/// 打一段注音，依序把指定的字換掉後送出。
+fn choose(engine: &Arc<Engine>, reading: &str, picks: &[(usize, &str)]) {
+    let mut t = Typist::with(None, engine.clone()).typed(&dachen(reading));
+    t.composer.move_to_start();
+    for (position, text) in picks {
+        while t.cursor() <= *position {
+            t.composer.move_right();
+        }
+        t.pick(text);
+        t.composer.move_to_start();
+    }
+    t.enter();
+}
+
+fn sentence(engine: &Arc<Engine>, reading: &str) -> String {
+    Typist::with(None, engine.clone()).typed(&dachen(reading)).display()
+}
+
+#[test]
+fn words_win_over_single_characters() {
+    for (reading, text) in [
+        ("ㄑㄧㄥˇ ㄗㄨㄛˋ", "請坐"),
+        ("ㄅㄨˋ ㄓ ㄅㄨˋ", "不織布"),
+        ("ㄖㄣˊ ㄕˋ ㄅㄨˋ", "人事部"),
+        ("ㄓˋ ㄓ ㄅㄨˋ ㄌㄧˇ", "置之不理"),
+        ("ㄅㄚ ㄅㄞˋ ㄓ ㄐㄧㄠ", "八拜之交"),
+        ("ㄇㄞˋ ㄚ ㄇㄧˋ ㄖㄜˋ ㄏㄨㄛˇ", "邁阿密熱火"),
+        ("ㄧㄡ ㄏㄨㄚˋ", "優化"),
+        ("ㄊㄧˊ ㄕˋ ㄘˊ", "提示詞"),
+        ("ㄙㄢ ㄉㄚˋ ㄈㄚˇ ㄖㄣˊ", "三大法人"),
+        ("ㄨㄤˇ ㄏㄨㄥˊ", "網紅"),
+        ("ㄡ ㄓㄡ", "歐洲"),
+        ("ㄧㄝˊ ㄧㄝ˙", "爺爺"),
+        ("ㄧㄡˇ ㄕˋ", "有事"),
+        ("ㄕˋ ㄕˋ", "試試"),
+    ] {
+        assert_eq!(typed(&dachen(reading)).display(), text);
+    }
+}
+
+#[test]
+fn homophones_follow_neighboring_words() {
+    for (reading, text) in [
+        ("ㄐㄧㄢˇ ㄔㄚˊ ㄧˊ ㄒㄧㄚˋ ㄔㄥˊ ㄕˋ", "檢查一下程式"),
+        ("ㄧㄥ ㄍㄞ ㄧㄠˋ ㄗㄨㄛˋ", "應該要做"),
+        ("ㄆㄠˇ ㄅㄨˊ ㄉㄨㄥˋ", "跑不動"),
+        ("ㄇㄢˋ ㄇㄢˋ ㄉㄜ˙", "慢慢的"),
+    ] {
+        assert_eq!(typed(&dachen(reading)).display(), text);
+    }
+}
+
+#[test]
+fn numbers_before_measure_words() {
+    for (keys, text) in [
+        ("ji3u.3284".to_string() + &dachen("ㄍㄜ˙"), "我有284個"),
+        ("ji3u.310 ".to_string() + &dachen("ㄍㄜ˙"), "我有10 個"),
+        (dachen("ㄉㄧˋ") + "183" + &dachen("ㄧㄝˋ"), "第183頁"),
+        ("ji3u.3100 ".to_string() + &dachen("ㄩㄢˊ"), "我有100 元"),
+    ] {
+        assert_eq!(typed(&keys).composer.segments().iter().map(|s| s.text.as_str()).collect::<String>(), text);
+    }
+}
+
+#[test]
+fn changing_the_choice_sticks() {
+    let engine = engine();
+    // 妳 → 你 → 妳：每次都以最近的為準
+    for text in ["妳", "你", "妳", "妳"] {
+        choose(&engine, "ㄋㄧˇ", &[(0, text)]);
+        assert_eq!(sentence(&engine, "ㄋㄧˇ"), text);
+    }
+    // 很久以前選過很多次的，改選兩次就換過來
+    for _ in 0..9 {
+        choose(&engine, "ㄍㄨㄥ ㄕˋ", &[(1, "公式")]);
+    }
+    assert_eq!(sentence(&engine, "ㄍㄨㄥ ㄕˋ"), "公式");
+    for _ in 0..2 {
+        choose(&engine, "ㄍㄨㄥ ㄕˋ", &[(1, "攻勢")]);
+    }
+    assert_eq!(sentence(&engine, "ㄍㄨㄥ ㄕˋ"), "攻勢");
+}
+
+#[test]
+fn a_chosen_character_is_remembered_with_its_neighbors() {
+    let engine = engine();
+    choose(&engine, "ㄨㄛˇ ㄞˋ ㄊㄚ", &[(2, "她")]);
+    assert_eq!(sentence(&engine, "ㄨㄛˇ ㄞˋ ㄊㄚ"), "我愛她");
+    // 別的地方照原本的判斷
+    assert_eq!(sentence(&engine, "ㄊㄚ ㄇㄣ˙"), "他們");
+    // 改回來也一樣記得
+    choose(&engine, "ㄨㄛˇ ㄞˋ ㄊㄚ", &[(2, "他")]);
+    assert_eq!(sentence(&engine, "ㄨㄛˇ ㄞˋ ㄊㄚ"), "我愛他");
+}
+
+#[test]
+fn names_are_learned_as_words() {
+    let engine = engine();
+    choose(&engine, "ㄅㄛˊ ㄩˇ", &[(0, "柏"), (1, "宇")]);
+    assert_eq!(sentence(&engine, "ㄅㄛˊ ㄩˇ"), "柏宇");
+    assert_eq!(sentence(&engine, "ㄨㄛˇ ㄕˋ ㄅㄛˊ ㄩˇ"), "我是柏宇");
+    // 名字裡的字不影響其他句子
+    assert_eq!(sentence(&engine, "ㄅㄛˊ ㄉㄜˊ"), "博得");
+    assert_eq!(sentence(&engine, "ㄅㄛˊ ㄕˋ"), "博士");
+}
+
+#[test]
+fn chinese_choice_for_digits_needs_the_same_context() {
+    let engine = engine();
+    let display = |keys: &str| Typist::with(None, engine.clone()).typed(keys).display();
+    assert_eq!(display("56"), "56");
+    let mut t = Typist::with(None, engine.clone()).typed("56");
+    t.pick("直");
+    t.enter();
+    assert_eq!(display("56"), "直");
+    assert_eq!(display("ji3u.356"), "我有56");
 }
